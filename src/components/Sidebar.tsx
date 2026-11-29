@@ -7,6 +7,7 @@ import {
   IconDatabase,
   IconFiles,
   IconSettings,
+  IconTarget,
   IconUser,
 } from "@tabler/icons-react";
 import { Link, useMatchRoute } from "@tanstack/react-router";
@@ -47,6 +48,7 @@ const linksdata = [
     url: "/databases",
   },
   { icon: IconCpu, label: "Engines", url: "/engines" },
+  { icon: IconTarget, label: "Trainer", url: "/trainer" },
 ];
 
 export function SideBar() {

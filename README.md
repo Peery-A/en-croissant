@@ -22,6 +22,17 @@
 
 En-Croissant is an open-source, cross-platform chess GUI that aims to be powerful, customizable and easy to use.
 
+## Fork additions: Trainer
+
+This fork adds a **Trainer** page (target icon in the sidebar):
+
+- **Analyze games**: runs Stockfish over your recent games from an imported account database and finds the moves where you lost the most winning chances.
+- **Mistakes**: tags each mistake by cause (hung a piece, missed opponent's threat, allowed a fork, allowed a tactic, missed a tactic, allowed or missed checkmate, endgame error, positional) and shows the breakdown by cause, game phase and time spent.
+- **Drill**: turns those positions into puzzles with spaced repetition. Missed positions return in 10 minutes; solved ones space out to 1, 3, 7, 14, 30 and 60 days.
+- **Repertoire check**: compares your games with your White and Black repertoire files and lists where you left your preparation, where your opponent played a move your repertoire does not cover, and where the prepared line ran out. Transpositions are followed.
+
+Results are stored in `trainer.json` in the app data folder, so only new games are analyzed on later runs.
+
 ## Features
 
 - Store and analyze your games from [lichess.org](https://lichess.org) and [chess.com](https://chess.com)
