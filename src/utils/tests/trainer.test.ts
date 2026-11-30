@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { BestMoves, MoveAnalysis, ScoreValue } from "@/bindings/generated";
 import { extractBlunders } from "../trainer/blunders";
-import { classifyBlunder, isHanging, pvMaterialSwing } from "../trainer/classify";
+import { classifyBlunder } from "../trainer/classify";
+import { isHanging, pvMaterialSwing } from "../trainer/tactics";
 import { findDeviation, moveLabel, type RepertoireNode } from "../trainer/deviation";
 import { fenKey, incrementFromTimeControl, parseGamePlies, timeSpentOnPly } from "../trainer/games";
 import { isDue, newCard, reviewCard } from "../trainer/srs";
@@ -269,7 +270,10 @@ describe("puzzle themes", () => {
         expect(moveTheme("4k3/8/8/8/3n4/8/7P/R3K3 b - - 0 1", "d4c2")).toBe("fork");
         expect(moveTheme("4k3/3n4/8/8/8/8/8/4KB2 w - - 0 1", "f1b5")).toBe("pin");
         expect(moveTheme("8/8/8/1q1k4/8/8/8/4K2R w - - 0 1", "h1h5")).toBe("skewer");
-        expect(moveTheme("4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1", "e4c5")).toBe("discoveredAttack");
+        // Knight jumps with check and hits the queen while the rook opens on the king.
+        expect(moveTheme("4k3/1q6/8/8/4N3/8/8/4RK2 w - - 0 1", "e4d6")).toBe("discoveredAttack");
+        // Uncovering a line with no second threat is not a discovered attack.
+        expect(moveTheme("4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1", "e4c5")).toBeNull();
         expect(moveTheme("4k3/8/8/8/8/2r5/8/1N2K3 w - - 0 1", "b1c3")).toBe("hangingPiece");
         expect(moveTheme("4k3/8/8/8/8/8/7P/4K3 w - - 0 1", "h2h3")).toBeNull();
     });
@@ -319,4 +323,98 @@ test("moveTheme counts a piece plus an undefended pawn as a fork", () => {
     // Blackburne Shilling trap: 4... Qg5 hits the e5 knight and the g2 pawn.
     const plies = parseGamePlies("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5");
     expect(moveTheme(plies.fens.at(-1)!, "d8g5")).toBe("fork");
+});
+
+describe("classifyBlunder: new causes", () => {
+    test("weakened king safety: pawn move in front of the king lets the queen check", () => {
+        expect(
+            classifyBlunder({
+                fenBefore: "6k1/5ppp/8/8/8/1q6/5PPP/6K1 w - - 0 30",
+                playedUci: "f2f3",
+                scoreBefore: cp(-100),
+                scoreAfter: cp(-350),
+                bestPv: ["g1f1"],
+                replyPv: ["b3e3", "g1h1", "e3e1"],
+            }),
+        ).toBe("king_safety");
+    });
+
+    test("opening inaccuracy: quiet early move with no tactic", () => {
+        // 1. e4 e5 2. Qh5 Nc6 3. ? White plays a slow move; no material in either line.
+        expect(
+            classifyBlunder({
+                fenBefore: "r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3",
+                playedUci: "h5d1",
+                scoreBefore: cp(0),
+                scoreAfter: cp(-150),
+                bestPv: ["f1c4", "g7g6", "h5f3"],
+                replyPv: ["g8f6", "g1f3", "f8c5"],
+            }),
+        ).toBe("opening");
+    });
+
+    test("missed tactic: a discovered attack that wins a pawn is still a tactic", () => {
+        // White's Nd6+ discovers the rook on e8 and hits b7; the engine line nets a pawn.
+        expect(
+            classifyBlunder({
+                fenBefore: "4k3/1p6/8/8/4N3/8/8/4RK2 w - - 0 40",
+                playedUci: "f1f2",
+                scoreBefore: cp(500),
+                scoreAfter: cp(250),
+                bestPv: ["e4d6", "e8d7", "d6b7"],
+                replyPv: ["e8d7"],
+            }),
+        ).toBe("missed_tactic");
+    });
+});
+
+describe("reclassify and overrides", () => {
+    test("reclassify uses stored engine lines; override wins for display and themes", async () => {
+        const { reclassify, effectiveCategory, effectiveTheme } =
+            await import("../trainer/blunders");
+        const base = {
+            id: "x",
+            gameKey: "g",
+            ply: 4,
+            moveLabel: "3. Qd1",
+            fen: "r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3",
+            userColor: "white" as const,
+            playedSan: "Qd1",
+            playedUci: "h5d1",
+            bestSan: "Bc4",
+            bestUci: "f1c4",
+            acceptUci: ["f1c4"],
+            bestLineSan: [],
+            evalBefore: cp(0),
+            evalAfter: cp(-150),
+            winDrop: 15,
+            category: "other" as const,
+            timeSpent: null,
+            bestPv: ["f1c4", "g7g6", "h5f3"],
+            replyPv: ["g8f6", "g1f3", "f8c5"],
+            classifierVersion: 1,
+        };
+        const updated = reclassify(base);
+        expect(updated.category).toBe("opening");
+        expect(updated.classifierVersion).toBe(2);
+        const overridden = { ...updated, theme: "fork", userCategory: "missed_tactic" as const };
+        expect(effectiveCategory(overridden)).toBe("missed_tactic");
+        expect(effectiveTheme(overridden)).toBeNull();
+        const { bestPv: _b, replyPv: _r, ...noLines } = base;
+        expect(reclassify(noLines)).toBe(noLines);
+    });
+});
+
+test("king safety: g4 in front of the castled king", () => {
+    const plies = parseGamePlies("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 d6 6. h3 O-O");
+    expect(
+        classifyBlunder({
+            fenBefore: plies.fens.at(-1)!,
+            playedUci: "g2g4",
+            scoreBefore: cp(30),
+            scoreAfter: cp(-120),
+            bestPv: ["c2c3", "a7a6"],
+            replyPv: ["f6g4", "h3g4", "c8g4"],
+        }),
+    ).toBe("king_safety");
 });

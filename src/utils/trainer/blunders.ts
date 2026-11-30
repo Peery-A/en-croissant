@@ -1,6 +1,15 @@
 import type { Color } from "chessops";
 import type { MoveAnalysis, ScoreValue } from "@/bindings";
-import { type BlunderCategory, classifyBlunder, scoreForColor, winChanceFor } from "./classify";
+import { makeFen } from "chessops/fen";
+import { parseUci } from "chessops";
+import {
+    type BlunderCategory,
+    CLASSIFIER_VERSION,
+    classifyBlunder,
+    scoreForColor,
+    winChanceFor,
+} from "./classify";
+import { positionFrom } from "./tactics";
 import { moveLabel } from "./deviation";
 import { colorOfPly, type GamePlies, timeSpentOnPly } from "./games";
 import { detectBlunderTheme } from "./themes";
@@ -28,8 +37,64 @@ export interface TrainerBlunder {
     category: BlunderCategory;
     /** Lichess puzzle theme of the specific tactic, when one was recognised. */
     theme?: string | null;
+    /** Cause set by the player, overriding `category`. */
+    userCategory?: BlunderCategory;
+    /** Engine lines (UCI) kept so the mistake can be re-tagged when rules change. */
+    bestPv?: string[];
+    replyPv?: string[];
+    classifierVersion?: number;
     /** Seconds spent on the move, from clock comments. */
     timeSpent: number | null;
+}
+
+const PV_KEEP = 16;
+
+/** The cause to show and count: the player's override, else the automatic one. */
+export function effectiveCategory(b: TrainerBlunder): BlunderCategory {
+    return b.userCategory ?? b.category;
+}
+
+/** The puzzle theme for a mistake, ignoring the detected one when the player changed the cause. */
+export function effectiveTheme(b: TrainerBlunder): string | null {
+    if (b.userCategory && b.userCategory !== b.category) return null;
+    return b.theme ?? null;
+}
+
+/**
+ * Re-runs classification on a stored mistake with the current rules. Mistakes
+ * saved before engine lines were stored are returned unchanged.
+ */
+export function reclassify(b: TrainerBlunder): TrainerBlunder {
+    if (!b.bestPv || !b.replyPv) return b;
+    const pos = positionFrom(b.fen);
+    const move = parseUci(b.playedUci);
+    let fenAfter: string | null = null;
+    if (pos && move && pos.isLegal(move)) {
+        pos.play(move);
+        fenAfter = makeFen(pos.toSetup());
+    }
+    const category = classifyBlunder({
+        fenBefore: b.fen,
+        playedUci: b.playedUci,
+        scoreBefore: b.evalBefore,
+        scoreAfter: b.evalAfter,
+        bestPv: b.bestPv,
+        replyPv: b.replyPv,
+    });
+    return {
+        ...b,
+        category,
+        classifierVersion: CLASSIFIER_VERSION,
+        theme: detectBlunderTheme({
+            category,
+            fenBefore: b.fen,
+            bestPv: b.bestPv,
+            fenAfter,
+            replyPv: b.replyPv,
+            scoreBefore: b.evalBefore,
+            scoreAfter: b.evalAfter,
+        }),
+    };
 }
 
 /** Second engine line counts as correct if it is within this many centipawns of the best. */
@@ -101,6 +166,9 @@ export function extractBlunders(
             evalAfter: scoreAfter,
             winDrop: Math.round(winDrop * 10) / 10,
             category,
+            bestPv: best.uciMoves.slice(0, PV_KEEP),
+            replyPv: after[0].uciMoves.slice(0, PV_KEEP),
+            classifierVersion: CLASSIFIER_VERSION,
             theme: detectBlunderTheme({
                 category,
                 fenBefore: plies.fens[i],

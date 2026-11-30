@@ -1,8 +1,10 @@
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
+  Menu,
   Paper,
   Progress,
   SegmentedControl,
@@ -13,16 +15,16 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { IconExternalLink, IconTarget } from "@tabler/icons-react";
+import { IconCheck, IconExternalLink, IconPencil, IconTarget } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useSetAtom } from "jotai";
 import { useMemo, useState } from "react";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import { createTab } from "@/utils/tabs";
-import type { TrainerBlunder } from "@/utils/trainer/blunders";
-import { BLUNDER_CATEGORIES, CATEGORY_INFO } from "@/utils/trainer/classify";
+import { effectiveCategory, type TrainerBlunder } from "@/utils/trainer/blunders";
+import { BLUNDER_CATEGORIES, type BlunderCategory, CATEGORY_INFO } from "@/utils/trainer/classify";
 import { isLearned } from "@/utils/trainer/srs";
-import { drillCategoryAtom, type TrainerGame } from "@/utils/trainer/store";
+import { countOutdated, drillCategoryAtom, type TrainerGame } from "@/utils/trainer/store";
 import { evalForPlayer, formatSeconds } from "./format";
 import PracticePuzzles from "./PracticePuzzles";
 import { useTrainerData } from "./useTrainerData";
@@ -52,7 +54,7 @@ export function useOpenGame() {
 }
 
 export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
-  const { data } = useTrainerData();
+  const { data, update } = useTrainerData();
   const [side, setSide] = useState("all");
   const [category, setCategory] = useAtom(drillCategoryAtom);
   const openGame = useOpenGame();
@@ -73,13 +75,26 @@ export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
   );
   const gameByKey = useMemo(() => new Map(games.map((g) => [g.key, g])), [games]);
 
+  function setCause(b: TrainerBlunder, cause: BlunderCategory | null) {
+    update((prev) => {
+      const game = prev.games[b.gameKey];
+      if (!game?.blunders) return prev;
+      const blunders = game.blunders.map((x) => {
+        if (x.id !== b.id) return x;
+        const { userCategory: _old, ...rest } = x;
+        return cause && cause !== x.category ? { ...rest, userCategory: cause } : rest;
+      });
+      return { ...prev, games: { ...prev.games, [b.gameKey]: { ...game, blunders } } };
+    });
+  }
+
   if (games.length === 0) {
     return <Text c="dimmed">No analyzed games yet. Run "Analyze games" first.</Text>;
   }
 
   const counts = BLUNDER_CATEGORIES.map((c) => ({
     category: c,
-    count: blunders.filter((b) => b.category === c).length,
+    count: blunders.filter((b) => effectiveCategory(b) === c).length,
   }))
     .filter((c) => c.count > 0)
     .sort((a, b) => b.count - a.count);
@@ -94,8 +109,10 @@ export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
     },
     { label: "Late game (31+)", count: blunders.filter((b) => moveNumber(b) > 30).length },
   ];
+  const outdated = countOutdated(data);
   const learned = blunders.filter((b) => isLearned(data?.cards[b.id])).length;
-  const filtered = category === "all" ? blunders : blunders.filter((b) => b.category === category);
+  const filtered =
+    category === "all" ? blunders : blunders.filter((b) => effectiveCategory(b) === category);
   const top = counts[0];
 
   return (
@@ -124,6 +141,13 @@ export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
         <Stat label="Per game" value={(total / games.length).toFixed(1)} />
         <Stat label="Learned in drills" value={`${learned} / ${total}`} />
       </SimpleGrid>
+
+      {outdated > 0 && (
+        <Alert color="yellow" variant="light">
+          {outdated} mistakes were analyzed before the latest tagging rules. Tick "Re-analyze games"
+          on the Analyze games tab and run it once to re-tag them.
+        </Alert>
+      )}
 
       {top && (
         <Paper withBorder p="md">
@@ -230,9 +254,7 @@ export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
                     </Text>
                   </Table.Td>
                   <Table.Td>
-                    <Badge color={CATEGORY_INFO[b.category].color} variant="light">
-                      {CATEGORY_INFO[b.category].label}
-                    </Badge>
+                    <CauseMenu blunder={b} onChange={(c) => setCause(b, c)} />
                   </Table.Td>
                   <Table.Td>{formatSeconds(b.timeSpent)}</Table.Td>
                   <Table.Td>
@@ -262,5 +284,52 @@ function Stat({ label, value }: { label: string; value: string | number }) {
         {value}
       </Text>
     </Paper>
+  );
+}
+
+function CauseMenu({
+  blunder,
+  onChange,
+}: {
+  blunder: TrainerBlunder;
+  onChange: (cause: BlunderCategory | null) => void;
+}) {
+  const current = effectiveCategory(blunder);
+  const edited = !!blunder.userCategory && blunder.userCategory !== blunder.category;
+  return (
+    <Menu position="bottom-start" withinPortal>
+      <Menu.Target>
+        <Tooltip label={edited ? "Changed by you. Click to change." : "Click to correct the cause"}>
+          <Badge
+            color={CATEGORY_INFO[current].color}
+            variant="light"
+            style={{ cursor: "pointer" }}
+            rightSection={edited ? <IconPencil size="0.7rem" /> : undefined}
+          >
+            {CATEGORY_INFO[current].label}
+          </Badge>
+        </Tooltip>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>Cause of this mistake</Menu.Label>
+        {BLUNDER_CATEGORIES.map((c) => (
+          <Menu.Item
+            key={c}
+            onClick={() => onChange(c)}
+            rightSection={c === current ? <IconCheck size="0.9rem" /> : undefined}
+          >
+            {CATEGORY_INFO[c].label}
+          </Menu.Item>
+        ))}
+        {edited && (
+          <>
+            <Menu.Divider />
+            <Menu.Item onClick={() => onChange(null)}>
+              Reset to automatic ({CATEGORY_INFO[blunder.category].label})
+            </Menu.Item>
+          </>
+        )}
+      </Menu.Dropdown>
+    </Menu>
   );
 }

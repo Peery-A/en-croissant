@@ -4,7 +4,8 @@ import type { Color } from "chessops";
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import type { GoMode, NormalizedGame } from "@/bindings";
-import type { TrainerBlunder } from "./blunders";
+import { reclassify, type TrainerBlunder } from "./blunders";
+import { CLASSIFIER_VERSION } from "./classify";
 import type { DeviationResult } from "./deviation";
 import type { Card } from "./srs";
 
@@ -60,6 +61,36 @@ async function trainerFile(): Promise<string> {
     return resolve(await appDataDir(), "trainer.json");
 }
 
+/** Re-tags stored mistakes whose classification predates the current rules. */
+export function migrateTrainerData(data: TrainerData): { data: TrainerData; changed: boolean } {
+    let changed = false;
+    const games: Record<string, TrainerGame> = {};
+    for (const [key, g] of Object.entries(data.games)) {
+        if (
+            !g.blunders?.some((b) => (b.classifierVersion ?? 1) < CLASSIFIER_VERSION && b.replyPv)
+        ) {
+            games[key] = g;
+            continue;
+        }
+        changed = true;
+        games[key] = {
+            ...g,
+            blunders: g.blunders.map((b) =>
+                (b.classifierVersion ?? 1) < CLASSIFIER_VERSION ? reclassify(b) : b,
+            ),
+        };
+    }
+    return { data: changed ? { ...data, games } : data, changed };
+}
+
+/** Mistakes analyzed before engine lines were stored; re-analysis re-tags them. */
+export function countOutdated(data: TrainerData | null): number {
+    if (!data) return 0;
+    return Object.values(data.games)
+        .flatMap((g) => g.blunders ?? [])
+        .filter((b) => !b.replyPv).length;
+}
+
 export async function loadTrainerData(): Promise<TrainerData> {
     const file = await trainerFile();
     if (!(await exists(file))) return emptyTrainerData();
@@ -67,7 +98,9 @@ export async function loadTrainerData(): Promise<TrainerData> {
         const data = JSON.parse(await readTextFile(file)) as TrainerData;
         if (data?.version !== 1 || typeof data.games !== "object") return emptyTrainerData();
         data.cards ??= {};
-        return data;
+        const migrated = migrateTrainerData(data);
+        if (migrated.changed) await saveTrainerData(migrated.data);
+        return migrated.data;
     } catch {
         return emptyTrainerData();
     }

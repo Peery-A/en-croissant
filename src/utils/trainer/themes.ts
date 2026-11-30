@@ -1,14 +1,8 @@
-import { attacks, between, type Chess, type Color, isNormal, opposite, parseUci } from "chessops";
-import { makeFen } from "chessops/fen";
 import type { ScoreValue } from "@/bindings";
-import {
-    type BlunderCategory,
-    capturedOn,
-    forkTargets,
-    isHanging,
-    PIECE_VALUE,
-    positionFrom,
-} from "./classify";
+import type { BlunderCategory } from "./classify";
+import { tacticInLine } from "./tactics";
+
+export { moveTheme } from "./tactics";
 
 /**
  * Lichess puzzle themes to practice for each mistake cause, best match first.
@@ -22,6 +16,8 @@ export const CATEGORY_THEMES: Record<BlunderCategory, string[]> = {
     allowed_fork: ["fork"],
     allowed_tactic: ["pin", "skewer", "discoveredAttack"],
     missed_tactic: ["fork", "pin", "discoveredAttack", "hangingPiece"],
+    king_safety: ["exposedKing", "kingsideAttack", "defensiveMove"],
+    opening: ["opening"],
     endgame: ["endgame", "rookEndgame", "pawnEndgame"],
     other: ["quietMove", "advantage"],
 };
@@ -43,121 +39,11 @@ export const THEME_DESCRIPTIONS: Record<string, string> = {
     rookEndgame: "Rook endgames.",
     pawnEndgame: "King and pawn endgames.",
     quietMove: "The best move is not a check or capture.",
+    exposedKing: "Attack a king with weak pawn cover.",
+    kingsideAttack: "Attacks against the castled king.",
+    opening: "Tactics from the first moves of the game.",
     advantage: "Convert or keep a winning position.",
 };
-
-function isSlider(role: string | undefined): boolean {
-    return role === "bishop" || role === "rook" || role === "queen";
-}
-
-/** Valuable enemy pieces (non-pawns, including the king) attacked from `from`. */
-function valuableTargets(pos: Chess, from: number, victim: Color): number[] {
-    const piece = pos.board.get(from);
-    if (!piece) return [];
-    const out: number[] = [];
-    for (const sq of attacks(piece, from, pos.board.occupied).intersect(pos.board[victim])) {
-        const role = pos.board.getRole(sq);
-        if (role && role !== "pawn") out.push(sq);
-    }
-    return out;
-}
-
-/**
- * Fork for puzzle purposes: two or more targets the victim cannot hold, where
- * an undefended pawn also counts as long as at least one target is a piece.
- */
-function isDoubleAttack(pos: Chess, from: number, attacker: Color): boolean {
-    const pieces = forkTargets(pos, from, attacker);
-    if (pieces.length >= 2) return true;
-    if (pieces.length === 0) return false;
-    const piece = pos.board.get(from);
-    if (!piece) return false;
-    const victim = opposite(attacker);
-    const pawns = attacks(piece, from, pos.board.occupied)
-        .intersect(pos.board[victim])
-        .intersect(pos.board.pawn);
-    for (const sq of pawns) {
-        if (pos.kingAttackers(sq, victim, pos.board.occupied).isEmpty()) return true;
-    }
-    return false;
-}
-
-/** Pin or skewer created by the slider on `from`: a target with another piece behind it. */
-function lineTactic(pos: Chess, from: number, victim: Color): "pin" | "skewer" | null {
-    const piece = pos.board.get(from);
-    if (!piece || !isSlider(piece.role)) return null;
-    for (const front of valuableTargets(pos, from, victim)) {
-        const xray = attacks(piece, from, pos.board.occupied.without(front));
-        for (const back of xray.intersect(pos.board[victim])) {
-            if (!between(from, back).has(front)) continue;
-            const frontRole = pos.board.getRole(front)!;
-            const backRole = pos.board.getRole(back)!;
-            if (backRole === "pawn") continue;
-            if (frontRole === "king" || PIECE_VALUE[frontRole] > PIECE_VALUE[backRole]) {
-                return "skewer";
-            }
-            if (backRole === "king" || PIECE_VALUE[backRole] > PIECE_VALUE[frontRole]) {
-                return "pin";
-            }
-        }
-    }
-    return null;
-}
-
-/**
- * The Lichess theme that best describes `uci` played from `fen`, or null if the
- * move is not a recognisable one-move tactic.
- */
-export function moveTheme(fen: string, uci: string): string | null {
-    const pos = positionFrom(fen);
-    const move = parseUci(uci);
-    if (!pos || !move || !isNormal(move) || !pos.isLegal(move)) return null;
-    const mover = pos.turn;
-    const victim = opposite(mover);
-
-    const captured = capturedOn(pos, move);
-    if (captured && captured.role !== "pawn" && isHanging(pos, captured.square, victim)) {
-        return "hangingPiece";
-    }
-
-    const before = new Map<number, Set<number>>();
-    for (const sq of pos.board[mover]) {
-        if (sq !== move.from && isSlider(pos.board.getRole(sq))) {
-            before.set(sq, new Set(valuableTargets(pos, sq, victim)));
-        }
-    }
-
-    const after = pos.clone();
-    after.play(move);
-
-    if (isDoubleAttack(after, move.to, mover)) return "fork";
-
-    const line = lineTactic(after, move.to, victim);
-    if (line) return line;
-
-    for (const [sq, targets] of before) {
-        if (!after.board[mover].has(sq)) continue;
-        for (const t of valuableTargets(after, sq, victim)) {
-            if (!targets.has(t)) return "discoveredAttack";
-        }
-    }
-    return null;
-}
-
-/** Looks for a tactic at the first move of a line, then at the attacker's next move. */
-export function lineTheme(fen: string, pv: string[]): string | null {
-    if (pv.length === 0) return null;
-    const first = moveTheme(fen, pv[0]);
-    if (first || pv.length < 3) return first;
-    const pos = positionFrom(fen);
-    if (!pos) return null;
-    for (const uci of pv.slice(0, 2)) {
-        const m = parseUci(uci);
-        if (!m || !pos.isLegal(m)) return null;
-        pos.play(m);
-    }
-    return moveTheme(makeFen(pos.toSetup()), pv[2]);
-}
 
 function mateTheme(score: ScoreValue): string | null {
     if (score.type !== "mate" || score.value === 0) return null;
@@ -189,9 +75,13 @@ export function detectBlunderTheme(input: ThemeInput): string | null {
         case "allowed_fork":
             return "fork";
         case "allowed_tactic":
-            return input.fenAfter ? lineTheme(input.fenAfter, input.replyPv) : null;
+            return input.fenAfter
+                ? (tacticInLine(input.fenAfter, input.replyPv)?.theme ?? null)
+                : null;
         case "missed_tactic":
-            return lineTheme(input.fenBefore, input.bestPv);
+            return tacticInLine(input.fenBefore, input.bestPv)?.theme ?? null;
+        case "king_safety":
+            return "exposedKing";
         default:
             return null;
     }

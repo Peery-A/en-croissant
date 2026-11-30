@@ -1,17 +1,22 @@
-import {
-    attacks,
-    Chess,
-    type Color,
-    isNormal,
-    type Move,
-    opposite,
-    parseUci,
-    type Role,
-    type Square,
-} from "chessops";
-import { makeFen, parseFen } from "chessops/fen";
+import { type Color, isNormal, opposite, parseUci } from "chessops";
+import { makeFen } from "chessops/fen";
 import type { ScoreValue } from "@/bindings";
 import { getWinChance } from "@/utils/score";
+import {
+    attackersOf,
+    capturedOn,
+    forkTargets,
+    fullmoveOf,
+    isEndgame,
+    isHanging,
+    lineHasCheck,
+    positionFrom,
+    pvMaterialSwing,
+    tacticInLine,
+} from "./tactics";
+
+/** Bump when classification rules change; stored mistakes with engine lines are re-tagged. */
+export const CLASSIFIER_VERSION = 2;
 
 export const BLUNDER_CATEGORIES = [
     "missed_mate",
@@ -21,6 +26,8 @@ export const BLUNDER_CATEGORIES = [
     "allowed_fork",
     "allowed_tactic",
     "missed_tactic",
+    "king_safety",
+    "opening",
     "endgame",
     "other",
 ] as const;
@@ -59,12 +66,25 @@ export const CATEGORY_INFO: Record<
     allowed_tactic: {
         label: "Allowed a tactic",
         color: "violet",
-        description: "The opponent wins material with a combination (pin, skewer, discovery).",
+        description:
+            "The opponent wins material with a combination (pin, skewer, discovered attack).",
     },
     missed_tactic: {
         label: "Missed a tactic",
         color: "blue",
-        description: "You had a move that won material and did not play it.",
+        description: "You had a combination that won material and did not play it.",
+    },
+    king_safety: {
+        label: "Weakened king safety",
+        color: "cyan",
+        description:
+            "A pawn move in front of your king, or a king or rook move that gave up castling, let the opponent attack your king.",
+    },
+    opening: {
+        label: "Opening inaccuracy",
+        color: "lime",
+        description:
+            "A slow or inaccurate move in the first 12 moves: development, the center or move order.",
     },
     endgame: {
         label: "Endgame error",
@@ -72,19 +92,11 @@ export const CATEGORY_INFO: Record<
         description: "A losing decision with few pieces left on the board.",
     },
     other: {
-        label: "Positional / other",
+        label: "Positional",
         color: "gray",
-        description: "A large evaluation drop with no simple material cause.",
+        description:
+            "The position got worse without a tactic: piece placement, pawn structure or a bad plan.",
     },
-};
-
-export const PIECE_VALUE: Record<Role, number> = {
-    pawn: 1,
-    knight: 3,
-    bishop: 3,
-    rook: 5,
-    queen: 9,
-    king: 100,
 };
 
 /** Score from the point of view of `color`, mate scores mapped to +/-10000. */
@@ -109,122 +121,40 @@ function isMateFor(score: ScoreValue, color: Color): boolean {
     return score.type === "mate" && scoreForColor(score, color) > 0;
 }
 
-export function positionFrom(fen: string): Chess | null {
-    const setup = parseFen(fen);
-    if (setup.isErr) return null;
-    const pos = Chess.fromSetup(setup.value);
-    return pos.isOk ? pos.value : null;
-}
-
-/** Total non-king material for one side. */
-function material(pos: Chess, color: Color): number {
-    let total = 0;
-    for (const sq of pos.board[color]) {
-        const role = pos.board.getRole(sq);
-        if (role && role !== "king") total += PIECE_VALUE[role];
-    }
-    return total;
-}
-
-export function materialBalance(pos: Chess, color: Color): number {
-    return material(pos, color) - material(pos, opposite(color));
-}
-
-/** Non-pawn, non-king material of both sides. Endgame when this is low. */
-export function pieceMaterial(pos: Chess): number {
-    let total = 0;
-    for (const sq of pos.board.occupied) {
-        const role = pos.board.getRole(sq);
-        if (role && role !== "king" && role !== "pawn") total += PIECE_VALUE[role];
-    }
-    return total;
-}
-
-export function isEndgame(pos: Chess): boolean {
-    return pieceMaterial(pos) <= 20;
-}
-
-function attackersOf(pos: Chess, square: Square, color: Color): Square[] {
-    return Array.from(pos.kingAttackers(square, color, pos.board.occupied));
-}
-
-function lowestAttackerValue(pos: Chess, square: Square, color: Color): number {
-    const values = attackersOf(pos, square, color).map((sq) => {
-        const role = pos.board.getRole(sq);
-        return role ? PIECE_VALUE[role] : 100;
-    });
-    return values.length ? Math.min(...values) : Number.POSITIVE_INFINITY;
-}
+/** Plies of an engine line checked for material before stopping at a quiet move. */
+const TACTIC_WINDOW = 8;
 
 /**
- * Whether the piece on `square` (owned by `owner`) can be won by the opponent:
- * attacked and either undefended or attacked by a cheaper piece.
+ * Pawn move next to a castled king, or a king/rook move that gives up castling
+ * while the king is still in the center.
  */
-export function isHanging(pos: Chess, square: Square, owner: Color): boolean {
-    const role = pos.board.getRole(square);
-    if (!role || role === "king") return false;
-    const enemy = opposite(owner);
-    const cheapestAttacker = lowestAttackerValue(pos, square, enemy);
-    if (!Number.isFinite(cheapestAttacker)) return false;
-    const defended = attackersOf(pos, square, owner).length > 0;
-    return !defended || cheapestAttacker < PIECE_VALUE[role];
-}
+function weakensKing(fenBefore: string, playedUci: string): "pawn_shield" | "castling" | null {
+    const pos = positionFrom(fenBefore);
+    const move = parseUci(playedUci);
+    if (!pos || !move || !isNormal(move)) return null;
+    const me = pos.turn;
+    const king = pos.board.kingOf(me);
+    if (king === undefined) return null;
+    const role = pos.board.getRole(move.from);
+    const kingFile = king % 8;
+    const kingRank = Math.floor(king / 8);
+    const homeRank = me === "white" ? 0 : 7;
 
-export function capturedOn(pos: Chess, move: Move): { square: Square; role: Role } | null {
-    if (!isNormal(move)) return null;
-    const role = pos.board.getRole(move.to);
-    if (role) return { square: move.to, role };
-    const mover = pos.board.getRole(move.from);
-    if (mover === "pawn" && pos.epSquare === move.to) {
-        const sq = move.to + (pos.turn === "white" ? -8 : 8);
-        return { square: sq, role: "pawn" };
+    if (role === "pawn") {
+        const sheltered = kingFile <= 2 || kingFile >= 5;
+        const kingHome = Math.abs(kingRank - homeRank) <= 1;
+        const pawnRank = Math.floor(move.from / 8);
+        const pawnNearKing = Math.abs((move.from % 8) - kingFile) <= 1;
+        const pawnShield = Math.abs(pawnRank - homeRank) <= 2;
+        return sheltered && kingHome && pawnNearKing && pawnShield ? "pawn_shield" : null;
     }
-    return null;
-}
 
-/**
- * Plays a principal variation and returns the material change for `color`.
- * Plays at least `minPlies` and keeps going while the next move is a capture,
- * so recaptures are counted.
- */
-export function pvMaterialSwing(
-    fen: string,
-    pv: string[],
-    color: Color,
-    minPlies = 6,
-    maxPlies = 12,
-): number {
-    const pos = positionFrom(fen);
-    if (!pos) return 0;
-    const start = materialBalance(pos, color);
-    for (let i = 0; i < pv.length && i < maxPlies; i++) {
-        const move = parseUci(pv[i]);
-        if (!move || !pos.isLegal(move)) break;
-        if (i >= minPlies && !capturedOn(pos, move)) break;
-        pos.play(move);
-    }
-    return materialBalance(pos, color) - start;
-}
-
-/** Valuable targets attacked by the piece on `from` that the owner cannot hold. */
-export function forkTargets(pos: Chess, from: Square, owner: Color): Square[] {
-    const piece = pos.board.get(from);
-    if (!piece) return [];
-    const victim = opposite(owner);
-    const attacked = attacks(piece, from, pos.board.occupied).intersect(pos.board[victim]);
-    const attackerValue = PIECE_VALUE[piece.role];
-    const targets: Square[] = [];
-    for (const sq of attacked) {
-        const role = pos.board.getRole(sq);
-        if (!role || role === "pawn") continue;
-        if (role === "king") {
-            targets.push(sq);
-            continue;
-        }
-        const defended = attackersOf(pos, sq, victim).length > 0;
-        if (!defended || PIECE_VALUE[role] > attackerValue) targets.push(sq);
-    }
-    return targets;
+    const castlingRights = pos.castles.castlingRights.intersect(pos.board[me]);
+    const kingInCenter = kingFile === 4 && kingRank === homeRank;
+    if (!kingInCenter || castlingRights.isEmpty()) return null;
+    const isCastle = role === "king" && pos.board.getColor(move.to) === me;
+    if (role === "king" && !isCastle) return "castling";
+    return role === "rook" && castlingRights.has(move.from) ? "castling" : null;
 }
 
 export interface ClassifyInput {
@@ -260,6 +190,7 @@ export function classifyBlunder(input: ClassifyInput): BlunderCategory {
     after.play(played);
     const fenAfter = makeFen(after.toSetup());
 
+    // Immediate material: the opponent's best reply takes something.
     const reply = input.replyPv.length ? parseUci(input.replyPv[0]) : undefined;
     if (reply && after.isLegal(reply) && isNormal(reply) && isNormal(played)) {
         const captured = capturedOn(after, reply);
@@ -282,16 +213,26 @@ export function classifyBlunder(input: ClassifyInput): BlunderCategory {
         }
     }
 
-    if (pvMaterialSwing(input.fenBefore, input.bestPv, me) >= 2) {
-        return "missed_tactic";
-    }
+    // Combinations: material won along the engine lines, or a recognised motif
+    // (discovered attack, pin, skewer, fork) in the first few attacking moves.
+    const bestSwing = pvMaterialSwing(input.fenBefore, input.bestPv, me, TACTIC_WINDOW);
+    const replySwing =
+        input.replyPv.length > 1 ? pvMaterialSwing(fenAfter, input.replyPv, me, TACTIC_WINDOW) : 0;
+    if (bestSwing >= 2) return "missed_tactic";
+    if (replySwing <= -2) return "allowed_tactic";
+    if (bestSwing >= 1 && tacticInLine(input.fenBefore, input.bestPv)) return "missed_tactic";
+    if (replySwing <= -1 && tacticInLine(fenAfter, input.replyPv)) return "allowed_tactic";
 
-    if (input.replyPv.length > 1 && pvMaterialSwing(fenAfter, input.replyPv, me) <= -2) {
-        return "allowed_tactic";
+    // A shield pawn moved next to a castled king is the cause on its own; giving up
+    // castling counts when the opponent's line goes on to check the king.
+    const kingWeakening = weakensKing(input.fenBefore, input.playedUci);
+    if (
+        kingWeakening === "pawn_shield" ||
+        (kingWeakening === "castling" && lineHasCheck(fenAfter, input.replyPv))
+    ) {
+        return "king_safety";
     }
-
-    if (isEndgame(before)) {
-        return "endgame";
-    }
+    if (isEndgame(before)) return "endgame";
+    if (fullmoveOf(input.fenBefore) <= 12) return "opening";
     return "other";
 }

@@ -15,7 +15,7 @@ import {
 import { formatThemeLabel } from "@/utils/format";
 import { getPuzzleDatabases } from "@/utils/puzzles";
 import { createTab } from "@/utils/tabs";
-import type { TrainerBlunder } from "@/utils/trainer/blunders";
+import { effectiveCategory, effectiveTheme, type TrainerBlunder } from "@/utils/trainer/blunders";
 import { CATEGORY_INFO } from "@/utils/trainer/classify";
 import { recommendThemes, THEME_DESCRIPTIONS } from "@/utils/trainer/themes";
 
@@ -44,7 +44,10 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
     return res.status === "ok" ? res.data : null;
   });
 
-  const recs = recommendThemes(blunders, themes ?? undefined).slice(0, 6);
+  const recs = recommendThemes(
+    blunders.map((b) => ({ category: effectiveCategory(b), theme: effectiveTheme(b) })),
+    themes ?? undefined,
+  ).slice(0, 6);
   const preset = RATING_PRESETS.find(
     (p) => p.range[0] === ratingRange[0] && p.range[1] === ratingRange[1],
   );

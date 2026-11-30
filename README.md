@@ -27,7 +27,7 @@ En-Croissant is an open-source, cross-platform chess GUI that aims to be powerfu
 This fork adds a **Trainer** page (target icon in the sidebar):
 
 - **Analyze games**: runs Stockfish over your recent games from an imported account database and finds the moves where you lost the most winning chances.
-- **Mistakes**: tags each mistake by cause (hung a piece, missed opponent's threat, allowed a fork, allowed a tactic, missed a tactic, allowed or missed checkmate, endgame error, positional) and shows the breakdown by cause, game phase and time spent.
+- **Mistakes**: tags each mistake by cause (hung a piece, missed opponent's threat, allowed a fork, allowed a tactic, missed a tactic, allowed or missed checkmate, weakened king safety, opening inaccuracy, endgame error, positional) and shows the breakdown by cause, game phase and time spent. Click a cause badge to correct it; your correction is used in the stats, drills and puzzle recommendations.
 - **Practice similar puzzles**: on the Mistakes tab, ranks Lichess puzzle themes (fork, pin, hanging piece, mate in 2, defensive move and others) by how many of your mistakes they match, and opens a puzzle tab filtered to that theme. Each mistake records the specific tactic (fork, pin, skewer, discovered attack) when one is recognised.
 - **Drill**: turns those positions into puzzles with spaced repetition. Missed positions return in 10 minutes; solved ones space out to 1, 3, 7, 14, 30 and 60 days.
 - **Repertoire check**: compares your games with your White and Black repertoire files and lists where you left your preparation, where your opponent played a move your repertoire does not cover, and where the prepared line ran out. Transpositions are followed.

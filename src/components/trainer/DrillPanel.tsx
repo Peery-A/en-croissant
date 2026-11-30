@@ -11,7 +11,7 @@ import { Chessground } from "@/chessground/Chessground";
 import { showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
 import classes from "@/styles/Chessboard.module.css";
 import { positionFromFen } from "@/utils/chessops";
-import type { TrainerBlunder } from "@/utils/trainer/blunders";
+import { effectiveCategory, type TrainerBlunder } from "@/utils/trainer/blunders";
 import { BLUNDER_CATEGORIES, CATEGORY_INFO } from "@/utils/trainer/classify";
 import { BOX_INTERVAL_DAYS, isDue, newCard, reviewCard } from "@/utils/trainer/srs";
 import { drillCategoryAtom } from "@/utils/trainer/store";
@@ -44,7 +44,7 @@ function DrillSession() {
     const now = sessionStart;
     const all = Object.values(data?.games ?? {}).flatMap((g) => g.blunders ?? []);
     return all
-      .filter((b) => category === "all" || b.category === category)
+      .filter((b) => category === "all" || effectiveCategory(b) === category)
       .filter((b) => isDue(data?.cards[b.id], now))
       .sort((a, b) => {
         const ca = data?.cards[a.id];
@@ -248,8 +248,8 @@ function DrillSession() {
                       Missed
                     </Badge>
                   )}
-                  <Badge color={CATEGORY_INFO[puzzle.category].color} variant="light">
-                    {CATEGORY_INFO[puzzle.category].label}
+                  <Badge color={CATEGORY_INFO[effectiveCategory(puzzle)].color} variant="light">
+                    {CATEGORY_INFO[effectiveCategory(puzzle)].label}
                   </Badge>
                 </Group>
                 <Text size="sm">
@@ -261,7 +261,7 @@ function DrillSession() {
                   {evalForPlayer(puzzle.evalAfter, puzzle.userColor)}).
                 </Text>
                 <Text size="sm" c="dimmed">
-                  {CATEGORY_INFO[puzzle.category].description}
+                  {CATEGORY_INFO[effectiveCategory(puzzle)].description}
                 </Text>
                 <Text size="sm" c="dimmed">
                   Engine line: {puzzle.bestLineSan.join(" ")}
