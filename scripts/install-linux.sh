@@ -15,7 +15,8 @@ NODE_MAJOR=22
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 step "Installing system packages (needs sudo)"
-sudo apt-get update
+# A broken third-party or mirror list should not stop the install.
+sudo apt-get update || echo "Warning: apt-get update reported errors; continuing with the package lists it did get."
 sudo apt-get install -y \
     build-essential curl wget file git pkg-config \
     libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
