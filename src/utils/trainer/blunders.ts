@@ -3,6 +3,7 @@ import type { MoveAnalysis, ScoreValue } from "@/bindings";
 import { type BlunderCategory, classifyBlunder, scoreForColor, winChanceFor } from "./classify";
 import { moveLabel } from "./deviation";
 import { colorOfPly, type GamePlies, timeSpentOnPly } from "./games";
+import { detectBlunderTheme } from "./themes";
 
 export interface TrainerBlunder {
     id: string;
@@ -25,6 +26,8 @@ export interface TrainerBlunder {
     /** Drop in win chance (percentage points) caused by the move. */
     winDrop: number;
     category: BlunderCategory;
+    /** Lichess puzzle theme of the specific tactic, when one was recognised. */
+    theme?: string | null;
     /** Seconds spent on the move, from clock comments. */
     timeSpent: number | null;
 }
@@ -73,6 +76,14 @@ export function extractBlunders(
             acceptUci.push(alt.uciMoves[0]);
         }
 
+        const category = classifyBlunder({
+            fenBefore: plies.fens[i],
+            playedUci: plies.ucis[i],
+            scoreBefore,
+            scoreAfter,
+            bestPv: best.uciMoves,
+            replyPv: after[0].uciMoves,
+        });
         out.push({
             id: `${opts.gameKey}#${i}`,
             gameKey: opts.gameKey,
@@ -89,13 +100,15 @@ export function extractBlunders(
             evalBefore: scoreBefore,
             evalAfter: scoreAfter,
             winDrop: Math.round(winDrop * 10) / 10,
-            category: classifyBlunder({
+            category,
+            theme: detectBlunderTheme({
+                category,
                 fenBefore: plies.fens[i],
-                playedUci: plies.ucis[i],
+                bestPv: best.uciMoves,
+                fenAfter: plies.fens[i + 1] ?? null,
+                replyPv: after[0].uciMoves,
                 scoreBefore,
                 scoreAfter,
-                bestPv: best.uciMoves,
-                replyPv: after[0].uciMoves,
             }),
             timeSpent: timeSpentOnPly(plies.clocks, i, opts.increment ?? 0),
         });

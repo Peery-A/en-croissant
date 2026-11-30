@@ -5,6 +5,7 @@ import { classifyBlunder, isHanging, pvMaterialSwing } from "../trainer/classify
 import { findDeviation, moveLabel, type RepertoireNode } from "../trainer/deviation";
 import { fenKey, incrementFromTimeControl, parseGamePlies, timeSpentOnPly } from "../trainer/games";
 import { isDue, newCard, reviewCard } from "../trainer/srs";
+import { detectBlunderTheme, moveTheme, recommendThemes } from "../trainer/themes";
 import { Chess } from "chessops";
 import { parseFen } from "chessops/fen";
 
@@ -261,4 +262,61 @@ describe("extractBlunders", () => {
         expect(b.acceptUci).toEqual(["b8c6", "d8e7"]);
         expect(b.category).toBe("allowed_mate");
     });
+});
+
+describe("puzzle themes", () => {
+    test("moveTheme recognises one-move tactics", () => {
+        expect(moveTheme("4k3/8/8/8/3n4/8/7P/R3K3 b - - 0 1", "d4c2")).toBe("fork");
+        expect(moveTheme("4k3/3n4/8/8/8/8/8/4KB2 w - - 0 1", "f1b5")).toBe("pin");
+        expect(moveTheme("8/8/8/1q1k4/8/8/8/4K2R w - - 0 1", "h1h5")).toBe("skewer");
+        expect(moveTheme("4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1", "e4c5")).toBe("discoveredAttack");
+        expect(moveTheme("4k3/8/8/8/8/2r5/8/1N2K3 w - - 0 1", "b1c3")).toBe("hangingPiece");
+        expect(moveTheme("4k3/8/8/8/8/8/7P/4K3 w - - 0 1", "h2h3")).toBeNull();
+    });
+
+    test("detectBlunderTheme uses mate distance and the opponent's line", () => {
+        const base = {
+            fenBefore: "",
+            bestPv: [],
+            fenAfter: null,
+            replyPv: [],
+            scoreBefore: cp(0),
+            scoreAfter: cp(0),
+        };
+        expect(detectBlunderTheme({ ...base, category: "missed_mate", scoreBefore: mate(2) })).toBe(
+            "mateIn2",
+        );
+        expect(
+            detectBlunderTheme({ ...base, category: "allowed_mate", scoreAfter: mate(-9) }),
+        ).toBe("mateIn5");
+        expect(
+            detectBlunderTheme({
+                ...base,
+                category: "allowed_tactic",
+                fenAfter: "8/8/8/1q1k4/8/8/8/4K2R w - - 0 1",
+                replyPv: ["h1h5", "d5e4", "h5b5"],
+            }),
+        ).toBe("skewer");
+    });
+
+    test("recommendThemes ranks themes by mistakes and respects the database's themes", () => {
+        const recs = recommendThemes(
+            [
+                { category: "allowed_fork", theme: "fork" },
+                { category: "hung_piece", theme: "hangingPiece" },
+                { category: "allowed_fork", theme: "fork" },
+                { category: "allowed_tactic", theme: null },
+            ],
+            ["fork", "hangingPiece", "pin", "discoveredAttack"],
+        );
+        expect(recs[0]).toEqual({ theme: "fork", weight: 2, categories: ["allowed_fork"] });
+        expect(recs.find((r) => r.theme === "pin")?.weight).toBe(0.5);
+        expect(recs.find((r) => r.theme === "skewer")).toBeUndefined();
+    });
+});
+
+test("moveTheme counts a piece plus an undefended pawn as a fork", () => {
+    // Blackburne Shilling trap: 4... Qg5 hits the e5 knight and the g2 pawn.
+    const plies = parseGamePlies("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5");
+    expect(moveTheme(plies.fens.at(-1)!, "d8g5")).toBe("fork");
 });

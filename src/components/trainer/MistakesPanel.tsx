@@ -24,6 +24,7 @@ import { BLUNDER_CATEGORIES, CATEGORY_INFO } from "@/utils/trainer/classify";
 import { isLearned } from "@/utils/trainer/srs";
 import { drillCategoryAtom, type TrainerGame } from "@/utils/trainer/store";
 import { evalForPlayer, formatSeconds } from "./format";
+import PracticePuzzles from "./PracticePuzzles";
 import { useTrainerData } from "./useTrainerData";
 
 const FAST_MOVE_SECONDS = 30;
@@ -191,6 +192,8 @@ export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
           </Stack>
         </Paper>
       </SimpleGrid>
+
+      <PracticePuzzles blunders={blunders} />
 
       <Paper withBorder>
         <Table striped highlightOnHover>

@@ -4,6 +4,19 @@ import { createRoot } from "react-dom/client";
 import { createStore, Provider } from "jotai";
 import { expect, test, vi } from "vitest";
 
+vi.mock("@/utils/puzzles", () => ({
+  getPuzzleDatabases: async () => [{ path: "/puzzles/lichess.db", title: "Lichess" }],
+}));
+vi.mock("@/bindings", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("@/bindings")>();
+  return {
+    ...orig,
+    commands: {
+      ...orig.commands,
+      getPuzzleThemes: async () => ({ status: "ok", data: ["hangingPiece", "fork"] }),
+    },
+  };
+});
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
 vi.mock("@/chessground/Chessground", () => ({
   Chessground: (p: any) => <div data-testid="board">{p.fen}</div>,
@@ -114,4 +127,14 @@ test("repertoire panel shows gaps", () => {
   const el = wrap(<RepertoirePanel />);
   expect(el.textContent).toContain("1... e6");
   expect(el.textContent).toContain("Gaps in your repertoire");
+});
+
+test("mistakes panel recommends matching puzzle themes", async () => {
+  const el = wrap(<MistakesPanel onDrill={() => {}} />);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  expect(el.textContent).toContain("Practice similar puzzles");
+  expect(el.textContent).toContain("Hanging Piece");
+  expect(el.textContent).toContain("Practice");
 });

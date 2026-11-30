@@ -78,7 +78,7 @@ export const CATEGORY_INFO: Record<
     },
 };
 
-const PIECE_VALUE: Record<Role, number> = {
+export const PIECE_VALUE: Record<Role, number> = {
     pawn: 1,
     knight: 3,
     bishop: 3,
@@ -109,7 +109,7 @@ function isMateFor(score: ScoreValue, color: Color): boolean {
     return score.type === "mate" && scoreForColor(score, color) > 0;
 }
 
-function positionFrom(fen: string): Chess | null {
+export function positionFrom(fen: string): Chess | null {
     const setup = parseFen(fen);
     if (setup.isErr) return null;
     const pos = Chess.fromSetup(setup.value);
@@ -170,7 +170,7 @@ export function isHanging(pos: Chess, square: Square, owner: Color): boolean {
     return !defended || cheapestAttacker < PIECE_VALUE[role];
 }
 
-function capturedOn(pos: Chess, move: Move): { square: Square; role: Role } | null {
+export function capturedOn(pos: Chess, move: Move): { square: Square; role: Role } | null {
     if (!isNormal(move)) return null;
     const role = pos.board.getRole(move.to);
     if (role) return { square: move.to, role };
@@ -207,7 +207,7 @@ export function pvMaterialSwing(
 }
 
 /** Valuable targets attacked by the piece on `from` that the owner cannot hold. */
-function forkTargets(pos: Chess, from: Square, owner: Color): Square[] {
+export function forkTargets(pos: Chess, from: Square, owner: Color): Square[] {
     const piece = pos.board.get(from);
     if (!piece) return [];
     const victim = opposite(owner);
