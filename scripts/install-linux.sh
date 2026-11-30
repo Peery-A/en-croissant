@@ -75,7 +75,7 @@ pnpm tauri build --bundles deb --config '{"bundle":{"createUpdaterArtifacts":fal
 
 DEB="$(ls -t src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
 step "Installing ${DEB}"
-sudo apt-get install -y "./${DEB}"
+sudo apt-get install -y --reinstall "./${DEB}"
 
 step "Done"
 echo "En Croissant (your fork, branch ${BRANCH}) is installed. Start it from the menu."
