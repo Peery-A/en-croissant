@@ -418,3 +418,39 @@ test("king safety: g4 in front of the castled king", () => {
         }),
     ).toBe("king_safety");
 });
+
+describe("drill queue", () => {
+    const mk = (id: string, category: any, userColor: "white" | "black", winDrop: number) =>
+        ({ id, category, userColor, winDrop }) as any;
+    const blunders = [
+        mk("a", "hung_piece", "white", 20),
+        mk("b", "hung_piece", "black", 40),
+        mk("c", "missed_tactic", "white", 30),
+        { ...mk("d", "other", "white", 50), userCategory: "hung_piece" },
+    ];
+
+    test("filters by effective cause and side, due first, biggest first", async () => {
+        const { buildDrillQueue, dueCounts } = await import("../trainer/drillQueue");
+        const now = 1000;
+        const cards = { a: { box: 2, due: 5000, attempts: 1, correct: 1, lastReviewed: 0 } };
+        expect(
+            buildDrillQueue(
+                blunders,
+                cards,
+                { category: "hung_piece", side: "all", includeNotDue: false },
+                now,
+            ),
+        ).toEqual(["d", "b"]);
+        expect(
+            buildDrillQueue(
+                blunders,
+                cards,
+                { category: "hung_piece", side: "white", includeNotDue: true },
+                now,
+            ),
+        ).toEqual(["d", "a"]);
+        const counts = dueCounts(blunders, cards, "all", now);
+        expect(counts).toMatchObject({ total: 4, due: 3 });
+        expect(counts.byCategory.hung_piece).toEqual({ total: 3, due: 2 });
+    });
+});

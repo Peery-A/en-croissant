@@ -19,6 +19,7 @@ import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
 import { TreeStateProvider } from "../common/TreeStateContext";
 import Puzzles from "../puzzles/Puzzles";
+import DrillTab from "../trainer/drill/DrillTab";
 import { BoardTab } from "./BoardTab";
 import ConfirmChangesModal from "./ConfirmChangesModal";
 import NewTabHome from "./NewTabHome";
@@ -377,6 +378,17 @@ function TabSwitch({ tab }: { tab: Tab }) {
               resize={{ minimumPaneSizePercentage: 0 }}
             />
             <BoardAnalysis />
+          </TreeStateProvider>
+        ))
+        .with("drill", () => (
+          <TreeStateProvider id={tab.value}>
+            <Mosaic<ViewId>
+              renderTile={(id) => fullLayout[id]}
+              value={currentLayoutNode}
+              onChange={handleLayoutChange}
+              resize={{ minimumPaneSizePercentage: 0 }}
+            />
+            <DrillTab id={tab.value} />
           </TreeStateProvider>
         ))
         .with("puzzles", () => (

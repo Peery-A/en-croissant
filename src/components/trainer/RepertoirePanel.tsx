@@ -11,11 +11,12 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { IconExternalLink } from "@tabler/icons-react";
-import { useMemo, useState } from "react";
+import { useAtom } from "jotai";
+import { useMemo } from "react";
 import type { DeviationResult } from "@/utils/trainer/deviation";
 import { fenKey } from "@/utils/trainer/games";
-import type { TrainerGame } from "@/utils/trainer/store";
-import { useOpenGame } from "./MistakesPanel";
+import { type TrainerGame, trainerSideAtom } from "@/utils/trainer/store";
+import { useOpenGameTab } from "./trainerTabs";
 import { useTrainerData } from "./useTrainerData";
 
 /** "7. Bc4" or "7... Nf6", using the move number and side to move from the FEN. */
@@ -54,8 +55,8 @@ function groupDeviations(games: TrainerGame[]): Group_[] {
 
 export default function RepertoirePanel() {
   const { data } = useTrainerData();
-  const [side, setSide] = useState("all");
-  const openGame = useOpenGame();
+  const [side, setSide] = useAtom(trainerSideAtom);
+  const openGame = useOpenGameTab();
 
   const games = useMemo(
     () =>
@@ -100,7 +101,7 @@ export default function RepertoirePanel() {
       <SegmentedControl
         w="fit-content"
         value={side}
-        onChange={setSide}
+        onChange={(v) => setSide(v as typeof side)}
         data={[
           { value: "all", label: "All games" },
           { value: "white", label: "As White" },

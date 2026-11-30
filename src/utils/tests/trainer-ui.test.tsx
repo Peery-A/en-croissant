@@ -1,9 +1,14 @@
 import { MantineProvider } from "@mantine/core";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createStore, Provider } from "jotai";
 import { expect, test, vi } from "vitest";
 
+vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux", type: () => "linux" }));
+vi.mock("@/utils/trainer/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/trainer/store")>()),
+  saveTrainerData: async () => {},
+}));
 vi.mock("@/utils/puzzles", () => ({
   getPuzzleDatabases: async () => [{ path: "/puzzles/lichess.db", title: "Lichess" }],
 }));
@@ -18,11 +23,25 @@ vi.mock("@/bindings", async (importOriginal) => {
   };
 });
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
+// The mocked board records its props so tests can play a move through
+// movable.events.after, as a drag on the real board would.
+const boardProps: { current: any } = { current: null };
 vi.mock("@/chessground/Chessground", () => ({
-  Chessground: (p: any) => <div data-testid="board">{p.fen}</div>,
+  Chessground: (p: any) => {
+    boardProps.current = p;
+    return <div data-testid="board">{p.fen}</div>;
+  },
 }));
 
-import DrillPanel from "@/components/trainer/DrillPanel";
+import { TreeStateProvider } from "@/components/common/TreeStateContext";
+import DrillLauncher from "@/components/trainer/DrillLauncher";
+import DrillTab from "@/components/trainer/drill/DrillTab";
+import {
+  drillSessionKey,
+  newDrillSession,
+  useOpenDrillTab,
+} from "@/components/trainer/trainerTabs";
+import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import MistakesPanel from "@/components/trainer/MistakesPanel";
 import RepertoirePanel from "@/components/trainer/RepertoirePanel";
 import { trainerDataAtom, type TrainerData } from "@/utils/trainer/store";
@@ -91,14 +110,15 @@ window.matchMedia ??= ((q: string) => ({
   addListener() {},
   removeListener() {},
 })) as any;
+Element.prototype.scrollTo ??= function () {};
+Element.prototype.scrollIntoView ??= function () {};
 (globalThis as any).ResizeObserver ??= class {
   observe() {}
   unobserve() {}
   disconnect() {}
 };
 
-function wrap(ui: React.ReactNode): HTMLElement {
-  const store = createStore();
+function wrap(ui: React.ReactNode, store = createStore()): HTMLElement {
   store.set(trainerDataAtom, data);
   const el = document.createElement("div");
   document.body.appendChild(el);
@@ -113,15 +133,84 @@ function wrap(ui: React.ReactNode): HTMLElement {
 }
 
 test("mistakes panel renders stats", () => {
-  const el = wrap(<MistakesPanel onDrill={() => {}} />);
+  const el = wrap(<MistakesPanel />);
   expect(el.textContent).toContain("Hung a piece");
   expect(el.textContent).toContain("were played in under 30 seconds");
   expect(el.textContent).toContain("+0.4 → -3.0");
 });
-test("drill panel shows the position", () => {
-  const el = wrap(<DrillPanel />);
-  expect(el.textContent).toContain("4p3");
-  expect(el.textContent).toContain("Find the best move");
+test("drill launcher shows due positions per cause", () => {
+  const el = wrap(<DrillLauncher />);
+  expect(el.textContent).toContain("1 of 1 positions due");
+  expect(el.textContent).toContain("Hung a piece");
+  expect(el.textContent).toContain("Drill all due");
+});
+
+function portalTargets() {
+  document.body.innerHTML = "";
+  for (const id of ["left", "topRight", "bottomRight"]) {
+    const div = document.createElement("div");
+    div.id = id;
+    document.body.appendChild(div);
+  }
+}
+
+async function flush() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+}
+
+test("drill tab: answer a position, then see both lines in the move list", async () => {
+  portalTargets();
+  sessionStorage.setItem(drillSessionKey("t1"), JSON.stringify(newDrillSession("all", "all")));
+  wrap(
+    <TreeStateProvider>
+      <DrillTab id="t1" />
+    </TreeStateProvider>,
+  );
+  await flush();
+  expect(document.getElementById("topRight")!.textContent).toContain("Find the best move");
+  expect(boardProps.current.fen).toContain("4p3");
+
+  // Play the best move (Nf3) on the board.
+  await act(async () => {
+    boardProps.current.movable.events.after("g1", "f3");
+  });
+  await flush();
+  const panel = document.getElementById("topRight")!.textContent;
+  expect(panel).toContain("Correct");
+  expect(panel).toContain("Hung a piece");
+  const notation = document.getElementById("bottomRight")!.textContent;
+  // Best line (Nf3, shown with a piece symbol) and the game move d4 as a variation.
+  expect(notation).toContain("f3");
+  expect(notation).toContain("d4");
+
+  // The session survives a remount (switching tabs and back).
+  const saved = JSON.parse(sessionStorage.getItem(drillSessionKey("t1"))!);
+  expect(saved.results["db::1#2"]).toBe("correct");
+});
+
+test("opening a drill twice with the same filter reuses the tab", () => {
+  const store = createStore();
+  store.set(tabsAtom, []);
+  const ref: { open: ReturnType<typeof useOpenDrillTab> | null } = { open: null };
+  function Opener() {
+    const open = useOpenDrillTab();
+    useEffect(() => {
+      ref.open = open;
+    });
+    return null;
+  }
+  wrap(<Opener />, store);
+  act(() => ref.open!("hung_piece", "all"));
+  const tabs = store.get(tabsAtom);
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0]).toMatchObject({ type: "drill", name: "Drill: Hung a piece" });
+  act(() => ref.open!("hung_piece", "all"));
+  expect(store.get(tabsAtom)).toHaveLength(1);
+  expect(store.get(activeTabAtom)).toBe(tabs[0].value);
+  act(() => ref.open!("all", "all"));
+  expect(store.get(tabsAtom)).toHaveLength(2);
 });
 test("repertoire panel shows gaps", () => {
   const el = wrap(<RepertoirePanel />);
@@ -130,7 +219,7 @@ test("repertoire panel shows gaps", () => {
 });
 
 test("mistakes panel recommends matching puzzle themes", async () => {
-  const el = wrap(<MistakesPanel onDrill={() => {}} />);
+  const el = wrap(<MistakesPanel />);
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50));
   });

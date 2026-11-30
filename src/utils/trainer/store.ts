@@ -2,7 +2,7 @@ import { appDataDir, resolve } from "@tauri-apps/api/path";
 import { exists, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import type { Color } from "chessops";
 import { atom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+import { atomWithStorage, createJSONStorage } from "jotai/utils";
 import type { GoMode, NormalizedGame } from "@/bindings";
 import { reclassify, type TrainerBlunder } from "./blunders";
 import { CLASSIFIER_VERSION } from "./classify";
@@ -119,3 +119,17 @@ export function allBlunders(data: TrainerData | null): TrainerBlunder[] {
 
 /** Category filter shared between the Mistakes and Drill tabs ("all" for every category). */
 export const drillCategoryAtom = atom<string>("all");
+
+/** Trainer page sub-tab, kept for the session so returning from the board restores it. */
+export const trainerViewAtom = atomWithStorage<string>(
+    "trainer-view",
+    "analyze",
+    createJSONStorage<string>(() => sessionStorage),
+);
+
+/** Side filter shared by the Mistakes, Drill and Repertoire views. */
+export const trainerSideAtom = atomWithStorage<"all" | "white" | "black">(
+    "trainer-side",
+    "all",
+    createJSONStorage<"all" | "white" | "black">(() => sessionStorage),
+);

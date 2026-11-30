@@ -16,15 +16,13 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { IconCheck, IconExternalLink, IconPencil, IconTarget } from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useSetAtom } from "jotai";
-import { useMemo, useState } from "react";
-import { activeTabAtom, tabsAtom } from "@/state/atoms";
-import { createTab } from "@/utils/tabs";
+import { useAtom } from "jotai";
+import { useMemo } from "react";
 import { effectiveCategory, type TrainerBlunder } from "@/utils/trainer/blunders";
 import { BLUNDER_CATEGORIES, type BlunderCategory, CATEGORY_INFO } from "@/utils/trainer/classify";
 import { isLearned } from "@/utils/trainer/srs";
-import { countOutdated, drillCategoryAtom, type TrainerGame } from "@/utils/trainer/store";
+import { countOutdated, drillCategoryAtom, trainerSideAtom } from "@/utils/trainer/store";
+import { useOpenDrillTab, useOpenGameTab } from "./trainerTabs";
 import { evalForPlayer, formatSeconds } from "./format";
 import PracticePuzzles from "./PracticePuzzles";
 import { useTrainerData } from "./useTrainerData";
@@ -35,29 +33,12 @@ function moveNumber(b: TrainerBlunder): number {
   return Number.parseInt(b.moveLabel, 10) || 0;
 }
 
-export function useOpenGame() {
-  const navigate = useNavigate();
-  const [, setTabs] = useAtom(tabsAtom);
-  const setActiveTab = useSetAtom(activeTabAtom);
-  return async (g: TrainerGame, ply?: number) => {
-    await createTab({
-      tab: { name: `${g.game.white} - ${g.game.black}`, type: "analysis" },
-      setTabs,
-      setActiveTab,
-      pgn: g.game.moves,
-      headers: g.game,
-      gameOrigin: { kind: "database", database: g.db, gameId: g.game.id },
-      position: ply !== undefined ? Array(ply).fill(0) : undefined,
-    });
-    navigate({ to: "/" });
-  };
-}
-
-export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
+export default function MistakesPanel() {
   const { data, update } = useTrainerData();
-  const [side, setSide] = useState("all");
+  const [side, setSide] = useAtom(trainerSideAtom);
+  const openDrill = useOpenDrillTab();
   const [category, setCategory] = useAtom(drillCategoryAtom);
-  const openGame = useOpenGame();
+  const openGame = useOpenGameTab();
 
   const games = useMemo(
     () =>
@@ -120,14 +101,14 @@ export default function MistakesPanel({ onDrill }: { onDrill: () => void }) {
       <Group justify="space-between">
         <SegmentedControl
           value={side}
-          onChange={setSide}
+          onChange={(v) => setSide(v as typeof side)}
           data={[
             { value: "all", label: "All games" },
             { value: "white", label: "As White" },
             { value: "black", label: "As Black" },
           ]}
         />
-        <Button leftSection={<IconTarget size="1rem" />} onClick={onDrill}>
+        <Button leftSection={<IconTarget size="1rem" />} onClick={() => openDrill(category, side)}>
           Drill{" "}
           {category === "all"
             ? "all mistakes"

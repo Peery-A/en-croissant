@@ -1,15 +1,16 @@
 import { Center, Loader, ScrollArea, Stack, Tabs, Text, Title } from "@mantine/core";
 import { IconBook2, IconChartBar, IconPlayerPlay, IconTarget } from "@tabler/icons-react";
-import { useState } from "react";
+import { useAtom } from "jotai";
+import { trainerViewAtom } from "@/utils/trainer/store";
 import AnalyzePanel from "./AnalyzePanel";
-import DrillPanel from "./DrillPanel";
+import DrillLauncher from "./DrillLauncher";
 import MistakesPanel from "./MistakesPanel";
 import RepertoirePanel from "./RepertoirePanel";
 import { useTrainerData } from "./useTrainerData";
 
 export default function TrainerPage() {
   const { data } = useTrainerData();
-  const [tab, setTab] = useState<string | null>("analyze");
+  const [tab, setTab] = useAtom(trainerViewAtom);
 
   return (
     <Stack h="100%" gap={0}>
@@ -26,7 +27,7 @@ export default function TrainerPage() {
       ) : (
         <Tabs
           value={tab}
-          onChange={setTab}
+          onChange={(v) => v && setTab(v)}
           flex={1}
           style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}
           px="md"
@@ -51,10 +52,10 @@ export default function TrainerPage() {
               <AnalyzePanel onDone={() => setTab("mistakes")} />
             </Tabs.Panel>
             <Tabs.Panel value="mistakes">
-              <MistakesPanel onDrill={() => setTab("drill")} />
+              <MistakesPanel />
             </Tabs.Panel>
             <Tabs.Panel value="drill" h="100%">
-              {tab === "drill" && <DrillPanel />}
+              <DrillLauncher />
             </Tabs.Panel>
             <Tabs.Panel value="repertoire">
               <RepertoirePanel />
