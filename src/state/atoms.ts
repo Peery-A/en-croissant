@@ -394,6 +394,9 @@ export const puzzleRatingRangeAtom = atomWithStorage<[number, number]>(
 
 export const puzzleThemeAtom = atomWithStorage<string | null>("puzzle-theme", null);
 
+/** Puzzle tabs (by tab id) that should load their first puzzle as soon as they open. */
+export const autoStartPuzzleTabsAtom = atom<string[]>([]);
+
 export const coverageMinGamesAtom = atomWithStorage<number>("coverage-min-games", 50);
 
 export const puzzleTimerFamily = atomFamily((_tab: string) => atom<number | null>(null));

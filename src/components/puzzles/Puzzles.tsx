@@ -43,6 +43,7 @@ import {
   jumpToNextPuzzleAtom,
   progressivePuzzlesAtom,
   puzzleRatingRangeAtom,
+  autoStartPuzzleTabsAtom,
   puzzleThemeAtom,
   selectedPuzzleDbAtom,
   tabsAtom,
@@ -118,6 +119,20 @@ function Puzzles({ id }: { id: string }) {
       }
     });
   }, [selectedDb]);
+
+  // Tabs opened from the Trainer load their first puzzle automatically, once the
+  // theme list is in so the selected theme filter applies.
+  const [autoStartTabs, setAutoStartTabs] = useAtom(autoStartPuzzleTabsAtom);
+  const themesReady = !selectedTheme || availableThemes.length > 0 || themesTableMissing;
+  useEffect(() => {
+    if (!autoStartTabs.includes(id) || !selectedDb || !themesReady) return;
+    setAutoStartTabs((tabs) => tabs.filter((t) => t !== id));
+    if (puzzles.length === 0) {
+      generatePuzzle(selectedDb, true);
+    }
+    // generatePuzzle is recreated every render; the tab id gate keeps this to one call.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStartTabs, id, selectedDb, themesReady]);
 
   const [jumpToNextPuzzleImmediately, setJumpToNextPuzzleImmediately] =
     useAtom(jumpToNextPuzzleAtom);

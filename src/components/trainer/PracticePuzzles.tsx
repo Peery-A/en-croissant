@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { commands } from "@/bindings";
 import {
   activeTabAtom,
+  autoStartPuzzleTabsAtom,
   puzzleRatingRangeAtom,
   puzzleThemeAtom,
   selectedPuzzleDbAtom,
@@ -34,6 +35,7 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
   const [selectedDb, setSelectedDb] = useAtom(selectedPuzzleDbAtom);
   const setTheme = useSetAtom(puzzleThemeAtom);
   const [ratingRange, setRatingRange] = useAtom(puzzleRatingRangeAtom);
+  const setAutoStart = useSetAtom(autoStartPuzzleTabsAtom);
 
   const { data: dbs, isLoading } = useSWR("trainer-puzzle-dbs", () => getPuzzleDatabases());
   const db = dbs?.find((d) => d.path === selectedDb)?.path ?? dbs?.[0]?.path ?? null;
@@ -51,11 +53,12 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
     if (!db) return;
     setSelectedDb(db);
     setTheme(theme);
-    await createTab({
+    const tabId = await createTab({
       tab: { name: `Puzzles: ${formatThemeLabel(theme)}`, type: "puzzles" },
       setTabs,
       setActiveTab,
     });
+    setAutoStart((tabs) => [...tabs, tabId]);
     navigate({ to: "/" });
   }
 
