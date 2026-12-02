@@ -5,6 +5,7 @@ import {
   Checkbox,
   Group,
   NumberInput,
+  SegmentedControl,
   Table,
   Text,
   Tooltip,
@@ -15,7 +16,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { Color } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+import { atomWithStorage, createJSONStorage } from "jotai/utils";
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 import {
@@ -41,16 +42,20 @@ import {
 } from "@/utils/trainer/openingReplies";
 import { fetchRecentGames, loadRepertoire, userColorIn } from "@/utils/trainer/runner";
 import { trainerSettingsAtom, trainerSideAtom } from "@/utils/trainer/store";
+import OpeningExplorer from "./OpeningExplorer";
 import { EmptyState, Section, trainerSettingsOpenAtom } from "./ui";
 
 interface RepliesSettings {
+  /** Board explorer, or the ranked list of replies. */
+  view?: "explorer" | "list";
   gameCount: number;
   maxMove: number;
   minGames: number;
   onlyGaps: boolean;
 }
 
-const repliesSettingsAtom = atomWithStorage<RepliesSettings>("trainer-replies-settings", {
+export const repliesSettingsAtom = atomWithStorage<RepliesSettings>("trainer-replies-settings", {
+  view: "explorer",
   gameCount: 500,
   maxMove: 10,
   minGames: 2,
@@ -58,6 +63,13 @@ const repliesSettingsAtom = atomWithStorage<RepliesSettings>("trainer-replies-se
 });
 
 const PAGE = 50;
+
+/** Explorer position per color, kept for the session so returning from the board restores it. */
+const explorerPathAtom = atomWithStorage<Record<Color, string[]>>(
+  "trainer-explorer-path",
+  { white: [], black: [] },
+  createJSONStorage<Record<Color, string[]>>(() => sessionStorage),
+);
 
 const COVERAGE: Record<ReplyCoverage, { label: string; color: string; tip: string }> = {
   covered: { label: "In repertoire", color: "green", tip: "Your repertoire has this move." },
@@ -96,7 +108,10 @@ async function loadReplyGames(db: string, player: string, count: number): Promis
 export default function OpponentRepliesPanel() {
   const settings = useAtomValue(trainerSettingsAtom);
   const [opts, setOpts] = useAtom(repliesSettingsAtom);
-  const side = useAtomValue(trainerSideAtom);
+  const [side, setSide] = useAtom(trainerSideAtom);
+  const [paths, setPaths] = useAtom(explorerPathAtom);
+  const view = opts.view ?? "explorer";
+  const explorerColor: Color = side === "black" ? "black" : "white";
   // Paging resets when the side or game count changes.
   const pageKey = `${side}|${opts.gameCount}`;
   const [paging, setPaging] = useState({ key: pageKey, n: PAGE });
@@ -157,6 +172,15 @@ export default function OpponentRepliesPanel() {
 
   const controls = (
     <Group gap="sm" align="flex-end" mb="sm">
+      <SegmentedControl
+        size="xs"
+        value={view}
+        onChange={(v) => setOpts({ ...opts, view: v as "explorer" | "list" })}
+        data={[
+          { value: "explorer", label: "Explorer" },
+          { value: "list", label: "Most common replies" },
+        ]}
+      />
       <NumberInput
         size="xs"
         w={110}
@@ -167,32 +191,36 @@ export default function OpponentRepliesPanel() {
         value={opts.gameCount}
         onChange={(v) => setOpts({ ...opts, gameCount: Number(v) || 500 })}
       />
-      <NumberInput
-        size="xs"
-        w={90}
-        label="Up to move"
-        min={1}
-        max={40}
-        value={opts.maxMove}
-        onChange={(v) => setOpts({ ...opts, maxMove: Number(v) || 10 })}
-      />
-      <NumberInput
-        size="xs"
-        w={90}
-        label="Min games"
-        min={1}
-        value={opts.minGames}
-        onChange={(v) => setOpts({ ...opts, minGames: Number(v) || 1 })}
-      />
-      <Tooltip label="Pick repertoire files in Settings to use this" disabled={hasRepertoire}>
-        <Checkbox
-          mb={6}
-          label={`Only replies my repertoire does not answer${hasRepertoire ? ` (${gapCount})` : ""}`}
-          disabled={!hasRepertoire}
-          checked={opts.onlyGaps && hasRepertoire}
-          onChange={(e) => setOpts({ ...opts, onlyGaps: e.currentTarget.checked })}
-        />
-      </Tooltip>
+      {view === "list" && (
+        <>
+          <NumberInput
+            size="xs"
+            w={90}
+            label="Up to move"
+            min={1}
+            max={40}
+            value={opts.maxMove}
+            onChange={(v) => setOpts({ ...opts, maxMove: Number(v) || 10 })}
+          />
+          <NumberInput
+            size="xs"
+            w={90}
+            label="Min games"
+            min={1}
+            value={opts.minGames}
+            onChange={(v) => setOpts({ ...opts, minGames: Number(v) || 1 })}
+          />
+          <Tooltip label="Pick repertoire files in Settings to use this" disabled={hasRepertoire}>
+            <Checkbox
+              mb={6}
+              label={`Only replies my repertoire does not answer${hasRepertoire ? ` (${gapCount})` : ""}`}
+              disabled={!hasRepertoire}
+              checked={opts.onlyGaps && hasRepertoire}
+              onChange={(e) => setOpts({ ...opts, onlyGaps: e.currentTarget.checked })}
+            />
+          </Tooltip>
+        </>
+      )}
     </Group>
   );
 
@@ -214,9 +242,11 @@ export default function OpponentRepliesPanel() {
     <Section
       title="Opening replies"
       subtitle={
-        games && games.length > 0
-          ? `Your opponents' moves in ${sideGames} games, most frequent first. Learn the top lines first.`
-          : "Your opponents' moves, most frequent first."
+        view === "explorer"
+          ? "Step through your games like the Lichess opening explorer. Click a move or play one on the board."
+          : games && games.length > 0
+            ? `Your opponents' moves in ${sideGames} games, most frequent first. Click a line to open it in the explorer.`
+            : "Your opponents' moves, most frequent first."
       }
     >
       {controls}
@@ -226,6 +256,22 @@ export default function OpponentRepliesPanel() {
         <Text c="dimmed">Loading games…</Text>
       ) : games.length === 0 ? (
         <Text c="dimmed">No games found for "{player}" in this database.</Text>
+      ) : view === "explorer" ? (
+        <OpeningExplorer
+          games={games}
+          color={explorerColor}
+          onColorChange={setSide}
+          repertoire={repertoires?.[explorerColor]}
+          path={paths[explorerColor]}
+          onPathChange={(p) => setPaths({ ...paths, [explorerColor]: p })}
+          onOpenAnalysis={(sans) =>
+            openExplorer(
+              sans,
+              explorerColor,
+              sans.length ? plyLabel(sans.length - 1, sans[sans.length - 1]) : "Start",
+            )
+          }
+        />
       ) : (
         <>
           <Table highlightOnHover>
@@ -247,7 +293,14 @@ export default function OpponentRepliesPanel() {
                   rank={i + 1}
                   reply={r}
                   showSide={side === "all"}
-                  onOpen={openExplorer}
+                  onOpen={(r) =>
+                    openExplorer([...r.line, r.reply], r.userColor, plyLabel(r.ply, r.reply))
+                  }
+                  onShowInExplorer={(r) => {
+                    setSide(r.userColor);
+                    setPaths({ ...paths, [r.userColor]: r.line });
+                    setOpts({ ...opts, view: "explorer" });
+                  }}
                 />
               ))}
             </Table.Tbody>
@@ -272,11 +325,13 @@ function ReplyRow({
   reply: r,
   showSide,
   onOpen,
+  onShowInExplorer,
 }: {
   rank: number;
   reply: OpponentReply;
   showSide: boolean;
   onOpen: (r: OpponentReply) => void;
+  onShowInExplorer: (r: OpponentReply) => void;
 }) {
   const scored = r.wins + r.draws + r.losses;
   const pct = scored ? Math.round(((r.wins + r.draws / 2) / scored) * 100) : null;
@@ -292,7 +347,15 @@ function ReplyRow({
               {r.userColor === "white" ? "W" : "B"}
             </Badge>
           )}
-          <Text size="sm">{r.line.length ? formatLine(r.line) : "Start"}</Text>
+          <Tooltip label="Show this position in the explorer" openDelay={400}>
+            <Text
+              size="sm"
+              style={{ cursor: "pointer", textDecoration: "underline dotted" }}
+              onClick={() => onShowInExplorer(r)}
+            >
+              {r.line.length ? formatLine(r.line) : "Start"}
+            </Text>
+          </Tooltip>
         </Group>
       </Table.Td>
       <Table.Td>
@@ -352,14 +415,12 @@ function useOpenExplorerTab() {
   const setReferenceDb = useSetAtom(storedReferenceDbAtom);
   const settings = useAtomValue(trainerSettingsAtom);
 
-  return async (r: OpponentReply) => {
-    const sans = [...r.line, r.reply];
+  return async (sans: string[], color: Color, name: string) => {
     const pgn = formatLine(sans);
     const headers = (await parsePGN(pgn)).headers;
     if (settings.database) setReferenceDb(settings.database);
-    const color: Color = r.userColor;
     const tabId = await createTab({
-      tab: { name: plyLabel(r.ply, r.reply), type: "analysis" },
+      tab: { name, type: "analysis" },
       setTabs,
       setActiveTab,
       pgn,

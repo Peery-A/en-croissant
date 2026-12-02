@@ -53,7 +53,9 @@ vi.mock("@/utils/db", async (importOriginal) => ({
   }),
 }));
 
-import OpponentRepliesPanel from "@/components/trainer/OpponentRepliesPanel";
+import OpponentRepliesPanel, {
+  repliesSettingsAtom,
+} from "@/components/trainer/OpponentRepliesPanel";
 import {
   activeTabAtom,
   currentLocalOptionsAtom,
@@ -82,6 +84,7 @@ test("ranks opponent replies and opens one in the explorer", async () => {
   const store = createStore();
   store.set(trainerSettingsAtom, (s) => ({ ...s, database: "/db/me.db3", player: "Peery" }));
   store.set(trainerSideAtom, "white");
+  store.set(repliesSettingsAtom, (o) => ({ ...o, view: "list" }));
   const el = document.createElement("div");
   document.body.appendChild(el);
   await act(async () => {
@@ -123,4 +126,74 @@ test("ranks opponent replies and opens one in the explorer", async () => {
   expect(store.get(storedReferenceDbAtom)).toBe("/db/me.db3");
   const saved = JSON.parse(sessionStorage.getItem(tab.value)!);
   expect(saved.state.position).toEqual([0, 0, 0, 0]);
+});
+
+async function renderPanel(store: ReturnType<typeof createStore>) {
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  await act(async () => {
+    createRoot(el).render(
+      <Provider store={store}>
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <MantineProvider>
+            <OpponentRepliesPanel />
+          </MantineProvider>
+        </SWRConfig>
+      </Provider>,
+    );
+  });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  return el;
+}
+
+const cells = (el: HTMLElement) =>
+  Array.from(el.querySelectorAll("tbody tr")).map((tr) =>
+    Array.from(tr.querySelectorAll("td")).map((td) => td.textContent),
+  );
+
+test("explorer steps through positions and shows the replies faced", async () => {
+  sessionStorage.clear();
+  const store = createStore();
+  store.set(trainerSettingsAtom, (s) => ({ ...s, database: "/db/me.db3", player: "Peery" }));
+  store.set(trainerSideAtom, "white");
+  store.set(repliesSettingsAtom, (o) => ({ ...o, view: "explorer" }));
+  const el = await renderPanel(store);
+
+  // Start: your moves as White.
+  expect(el.textContent).toContain("You to move");
+  expect(cells(el).map((r) => r[0])).toEqual(["1. e4"]);
+  expect(cells(el)[0][1]).toContain("4");
+
+  // Step into 1. e4: the opponent's replies, most common first.
+  await act(async () => {
+    (el.querySelector("tbody tr") as HTMLElement).click();
+  });
+  expect(el.textContent).toContain("Opponent to move");
+  expect(cells(el).map((r) => r[0])).toEqual(["1... c5", "1... e5"]);
+  expect(cells(el)[0][1]).toContain("75%");
+
+  // Into 1... c5 2. Nf3: replies d6 (1) and Nc6 (2).
+  await act(async () => {
+    (el.querySelector("tbody tr") as HTMLElement).click();
+  });
+  await act(async () => {
+    (el.querySelector("tbody tr") as HTMLElement).click();
+  });
+  expect(cells(el).map((r) => r[0])).toEqual(["2... Nc6", "2... d6"]);
+
+  // The move list steps back.
+  const crumb = Array.from(el.querySelectorAll("button")).find((b) => b.textContent === "1. e4")!;
+  await act(async () => {
+    crumb.click();
+  });
+  expect(cells(el).map((r) => r[0])).toEqual(["1... c5", "1... e5"]);
+
+  // As Black: 1. d4 faced once.
+  store.set(trainerSideAtom, "black");
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  expect(cells(el).map((r) => r[0])).toEqual(["1. d4"]);
 });
