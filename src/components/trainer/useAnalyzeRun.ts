@@ -15,8 +15,10 @@ import {
     loadRepertoire,
     userColorIn,
 } from "@/utils/trainer/runner";
+import { coachSettingsAtom } from "@/utils/coach/export";
 import { gameKey, trainerSettingsAtom } from "@/utils/trainer/store";
 import { accountForDatabase, syncAccountDatabase } from "@/utils/trainer/sync";
+import { useCoachExport } from "./CoachExportSection";
 import { useTrainerData } from "./useTrainerData";
 
 export type RunMode = "full" | "repertoire";
@@ -33,6 +35,8 @@ export function useAnalyzeRun({ onDone }: { onDone: (mode: RunMode) => void }) {
     const settings = useAtomValue(trainerSettingsAtom);
     const sessions = useAtomValue(sessionsAtom);
     const engines = useAtomValue(enginesAtom);
+    const coachSettings = useAtomValue(coachSettingsAtom);
+    const { runExport: runCoachExport, ready: coachReady } = useCoachExport();
     const localEngines = useMemo(
         () => (engines ?? []).filter((e): e is LocalEngine => e.type === "local"),
         [engines],
@@ -209,6 +213,9 @@ export function useAnalyzeRun({ onDone }: { onDone: (mode: RunMode) => void }) {
                             : `${synced}Checked ${games.length} games against your repertoire.`,
                 });
                 if (mode === "repertoire" || analyzedNow > 0) onDone(mode);
+                if (coachSettings.autoExport && coachReady) {
+                    await runCoachExport({ quiet: true });
+                }
             }
         } catch (e) {
             notifications.show({ color: "red", title: "Error", message: String(e) });

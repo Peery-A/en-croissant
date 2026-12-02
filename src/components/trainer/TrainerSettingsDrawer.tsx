@@ -17,6 +17,7 @@ import type { Session } from "@/utils/session";
 import { listRepertoireFiles } from "@/utils/trainer/runner";
 import { trainerSettingsAtom } from "@/utils/trainer/store";
 import type { LinkedAccount } from "@/utils/trainer/sync";
+import CoachExportSection from "./CoachExportSection";
 
 export function sessionNames(sessions: Session[]): string[] {
   const names = sessions.flatMap((s) => [s.chessCom?.username, s.lichess?.username, s.player]);
@@ -161,6 +162,9 @@ export default function TrainerSettingsDrawer({
             No repertoire files found. Create one under Files with the type "Repertoire".
           </Text>
         )}
+
+        <SectionTitle>Claude coach export</SectionTitle>
+        <CoachExportSection />
       </Stack>
     </Drawer>
   );

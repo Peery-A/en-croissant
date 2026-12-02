@@ -31,6 +31,17 @@
         "log:default",
         "fs:default",
         "fs:write-all",
+        {
+            "identifier": "fs:scope",
+            "allow": [
+                {
+                    "path": "$DOCUMENT/**"
+                },
+                {
+                    "path": "$HOME/**"
+                }
+            ]
+        },
         "window-state:default",
         {
             "identifier": "fs:scope-appdata-recursive",
