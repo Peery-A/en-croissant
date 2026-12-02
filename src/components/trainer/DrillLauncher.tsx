@@ -1,4 +1,4 @@
-import { Button, Group, Paper, Progress, Stack, Table, Text } from "@mantine/core";
+import { Button, Progress, Table, Text } from "@mantine/core";
 import { IconTarget } from "@tabler/icons-react";
 import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
@@ -6,6 +6,7 @@ import { BLUNDER_CATEGORIES, CATEGORY_INFO } from "@/utils/trainer/classify";
 import { dueCounts } from "@/utils/trainer/drillQueue";
 import { trainerSideAtom } from "@/utils/trainer/store";
 import { useOpenDrillTab } from "./trainerTabs";
+import { EmptyState, Section } from "./ui";
 import { useTrainerData } from "./useTrainerData";
 
 /**
@@ -24,7 +25,7 @@ export default function DrillLauncher() {
   }, [data, side, now]);
 
   if (counts.total === 0) {
-    return <Text c="dimmed">No mistakes to drill yet. Run "Analyze games" first.</Text>;
+    return <EmptyState>No mistakes to drill yet. Analyze your games first.</EmptyState>;
   }
 
   const rows = BLUNDER_CATEGORIES.filter((c) => counts.byCategory[c]?.total).sort(
@@ -32,74 +33,58 @@ export default function DrillLauncher() {
   );
 
   return (
-    <Stack maw={900}>
-      <Paper withBorder p="md">
-        <Group justify="space-between">
-          <Stack gap={2}>
-            <Text fw={600}>
-              {counts.due} of {counts.total} positions due
-              {side !== "all" ? ` (as ${side === "white" ? "White" : "Black"})` : ""}
-            </Text>
-            <Text size="sm" c="dimmed">
-              Drills open as tabs on the board, next to your games. Open a game from the drill and
-              switch back with the tab bar; the drill keeps your place.
-            </Text>
-          </Stack>
-          <Button leftSection={<IconTarget size="1rem" />} onClick={() => openDrill("all", side)}>
-            Drill all due
-          </Button>
-        </Group>
-      </Paper>
-
-      <Paper withBorder>
-        <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Cause</Table.Th>
-              <Table.Th>Due</Table.Th>
-              <Table.Th w="30%">Learned</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.map((c) => {
-              const { total, due } = counts.byCategory[c];
-              return (
-                <Table.Tr key={c}>
-                  <Table.Td>
-                    <Text size="sm" fw={600}>
-                      {CATEGORY_INFO[c].label}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {CATEGORY_INFO[c].description}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm">
-                      {due} / {total}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Progress
-                      value={((total - due) / total) * 100}
-                      color={CATEGORY_INFO[c].color}
-                    />
-                  </Table.Td>
-                  <Table.Td>
-                    <Button
-                      size="xs"
-                      variant={due ? "filled" : "default"}
-                      onClick={() => openDrill(c, side)}
-                    >
-                      Drill
-                    </Button>
-                  </Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
-      </Paper>
-    </Stack>
+    <Section
+      title="Drill your mistakes"
+      subtitle={`${counts.due} of ${counts.total} positions due${
+        side !== "all" ? ` (as ${side === "white" ? "White" : "Black"})` : ""
+      }. Drills open as board tabs and keep your place.`}
+      actions={
+        <Button leftSection={<IconTarget size="1rem" />} onClick={() => openDrill("all", side)}>
+          Drill all due
+        </Button>
+      }
+    >
+      <Table>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Cause</Table.Th>
+            <Table.Th>Due</Table.Th>
+            <Table.Th w="30%">Learned</Table.Th>
+            <Table.Th />
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.map((c) => {
+            const { total, due } = counts.byCategory[c];
+            return (
+              <Table.Tr key={c}>
+                <Table.Td>
+                  <Text size="sm" title={CATEGORY_INFO[c].description}>
+                    {CATEGORY_INFO[c].label}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm">
+                    {due} / {total}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Progress value={((total - due) / total) * 100} color={CATEGORY_INFO[c].color} />
+                </Table.Td>
+                <Table.Td>
+                  <Button
+                    size="xs"
+                    variant={due ? "filled" : "default"}
+                    onClick={() => openDrill(c, side)}
+                  >
+                    Drill
+                  </Button>
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+    </Section>
   );
 }

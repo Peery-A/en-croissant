@@ -34,8 +34,11 @@ export const trainerDataAtom = atom<TrainerData | null>(null);
 export interface TrainerSettings {
     database: string | null;
     player: string;
-    /** "new": games since the last analyzed one; "recent": the `gameCount` most recent. */
-    scope?: "new" | "recent";
+    /**
+     * "new": games since the last analyzed one; "recent": the `gameCount` most
+     * recent, skipping analyzed ones; "reanalyze": the `gameCount` most recent, all.
+     */
+    scope?: "new" | "recent" | "reanalyze";
     /** Download new games from the linked Lichess/Chess.com account before analyzing. */
     syncFirst?: boolean;
     gameCount: number;
@@ -129,7 +132,7 @@ export const drillCategoryAtom = atom<string>("all");
 /** Trainer page sub-tab, kept for the session so returning from the board restores it. */
 export const trainerViewAtom = atomWithStorage<string>(
     "trainer-view",
-    "analyze",
+    "mistakes",
     createJSONStorage<string>(() => sessionStorage),
 );
 

@@ -43,8 +43,9 @@ import {
 } from "@/components/trainer/trainerTabs";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import MistakesPanel from "@/components/trainer/MistakesPanel";
+import PracticePanel from "@/components/trainer/PracticePanel";
 import RepertoirePanel from "@/components/trainer/RepertoirePanel";
-import { trainerDataAtom, type TrainerData } from "@/utils/trainer/store";
+import { trainerDataAtom, type TrainerData, trainerSettingsAtom } from "@/utils/trainer/store";
 
 const game = {
   id: 1,
@@ -135,7 +136,8 @@ function wrap(ui: React.ReactNode, store = createStore()): HTMLElement {
 test("mistakes panel renders stats", () => {
   const el = wrap(<MistakesPanel />);
   expect(el.textContent).toContain("Hung a piece");
-  expect(el.textContent).toContain("were played in under 30 seconds");
+  expect(el.textContent).toContain("Played in under 30 s");
+  expect(el.textContent).toContain("All mistakes (1)");
   expect(el.textContent).toContain("+0.4 → -3.0");
 });
 test("drill launcher shows due positions per cause", () => {
@@ -218,12 +220,36 @@ test("repertoire panel shows gaps", () => {
   expect(el.textContent).toContain("Gaps in your repertoire");
 });
 
-test("mistakes panel recommends matching puzzle themes", async () => {
-  const el = wrap(<MistakesPanel />);
+test("practice panel recommends matching puzzle themes", async () => {
+  const el = wrap(<PracticePanel />);
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
   expect(el.textContent).toContain("Practice similar puzzles");
   expect(el.textContent).toContain("Hanging Piece");
   expect(el.textContent).toContain("Practice");
+});
+
+test("trainer page shows the header actions and four tabs", async () => {
+  const { default: TrainerPage } = await import("@/components/trainer/TrainerPage");
+  const store = createStore();
+  store.set(trainerSettingsAtom, (s) => ({ ...s, database: "/db/me.duckdb", player: "Peery" }));
+  const el = wrap(<TrainerPage />, store);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  const text = el.textContent ?? "";
+  for (const s of [
+    "Analyze new games",
+    "Settings",
+    "Mistakes",
+    "Practice",
+    "Repertoire",
+    "Opening replies",
+  ]) {
+    expect(text).toContain(s);
+  }
+  expect(text).toContain("Peery");
+  expect(text).toContain("1 games analyzed");
+  expect(text).not.toContain("Repertoire check only");
 });

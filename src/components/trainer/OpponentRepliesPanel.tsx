@@ -1,23 +1,16 @@
 import {
   ActionIcon,
-  Alert,
-  Autocomplete,
   Badge,
   Button,
   Checkbox,
   Group,
   NumberInput,
-  Paper,
-  SegmentedControl,
-  Select,
-  SimpleGrid,
-  Stack,
   Table,
   Text,
   Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
-import { IconInfoCircle, IconSearch } from "@tabler/icons-react";
+import { IconSearch } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { Color } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
@@ -30,13 +23,11 @@ import {
   currentDbTabAtom,
   currentDbTypeAtom,
   currentLocalOptionsAtom,
-  sessionsAtom,
   storedReferenceDbAtom,
   tabFamily,
   tabsAtom,
 } from "@/state/atoms";
 import { parsePGN } from "@/utils/chess";
-import { getDatabases } from "@/utils/db";
 import { createTab } from "@/utils/tabs";
 import { parseGamePlies } from "@/utils/trainer/games";
 import {
@@ -50,6 +41,7 @@ import {
 } from "@/utils/trainer/openingReplies";
 import { fetchRecentGames, loadRepertoire, userColorIn } from "@/utils/trainer/runner";
 import { trainerSettingsAtom, trainerSideAtom } from "@/utils/trainer/store";
+import { EmptyState, Section, trainerSettingsOpenAtom } from "./ui";
 
 interface RepliesSettings {
   gameCount: number;
@@ -102,24 +94,15 @@ async function loadReplyGames(db: string, player: string, count: number): Promis
 }
 
 export default function OpponentRepliesPanel() {
-  const [settings, setSettings] = useAtom(trainerSettingsAtom);
+  const settings = useAtomValue(trainerSettingsAtom);
   const [opts, setOpts] = useAtom(repliesSettingsAtom);
-  const [side, setSide] = useAtom(trainerSideAtom);
-  const [shown, setShown] = useState(PAGE);
-  const sessions = useAtomValue(sessionsAtom);
+  const side = useAtomValue(trainerSideAtom);
+  // Paging resets when the side or game count changes.
+  const pageKey = `${side}|${opts.gameCount}`;
+  const [paging, setPaging] = useState({ key: pageKey, n: PAGE });
+  const shown = paging.key === pageKey ? paging.n : PAGE;
+  const openSettings = useSetAtom(trainerSettingsOpenAtom);
   const openExplorer = useOpenExplorerTab();
-
-  const { data: databases = [] } = useSWR("databases", () => getDatabases());
-  const dbOptions = databases
-    .filter((db) => db.type === "success")
-    .map((db) => ({ value: db.file, label: db.type === "success" ? db.title || db.filename : "" }));
-  const names = Array.from(
-    new Set(
-      sessions
-        .flatMap((s) => [s.chessCom?.username, s.lichess?.username, s.player])
-        .filter((n): n is string => !!n),
-    ),
-  );
 
   const [player] = useDebouncedValue(settings.player.trim(), 400);
   const [gameCount] = useDebouncedValue(opts.gameCount, 400);
@@ -172,94 +155,80 @@ export default function OpponentRepliesPanel() {
       (side === "all" || r.userColor === side) && r.coverage === "gap" && r.games >= opts.minGames,
   ).length;
 
-  return (
-    <Stack>
-      <Alert icon={<IconInfoCircle />} variant="light">
-        Every move your opponents chose in the opening, ranked by how often they chose it. Learn the
-        lines at the top first. Pick repertoire files on the "Analyze games" tab to see which
-        replies your repertoire does not cover yet.
-      </Alert>
-
-      <Paper withBorder p="md">
-        <SimpleGrid cols={{ base: 1, sm: 3 }}>
-          <Select
-            label="Database"
-            placeholder="Your games database"
-            data={dbOptions}
-            value={settings.database}
-            onChange={(v) => setSettings({ ...settings, database: v })}
-            searchable
-          />
-          <Autocomplete
-            label="Your username"
-            data={names}
-            value={settings.player}
-            onChange={(v) => setSettings({ ...settings, player: v })}
-          />
-          <NumberInput
-            label="Recent games"
-            min={10}
-            max={10000}
-            step={100}
-            value={opts.gameCount}
-            onChange={(v) => {
-              setOpts({ ...opts, gameCount: Number(v) || 500 });
-              setShown(PAGE);
-            }}
-          />
-          <NumberInput
-            label="Up to move"
-            min={1}
-            max={40}
-            value={opts.maxMove}
-            onChange={(v) => setOpts({ ...opts, maxMove: Number(v) || 10 })}
-          />
-          <NumberInput
-            label="Minimum games"
-            description="Hide replies seen fewer times"
-            min={1}
-            value={opts.minGames}
-            onChange={(v) => setOpts({ ...opts, minGames: Number(v) || 1 })}
-          />
-        </SimpleGrid>
-      </Paper>
-
-      <Group justify="space-between">
-        <SegmentedControl
-          value={side}
-          onChange={(v) => {
-            setSide(v as typeof side);
-            setShown(PAGE);
-          }}
-          data={[
-            { value: "all", label: "All games" },
-            { value: "white", label: "As White" },
-            { value: "black", label: "As Black" },
-          ]}
-        />
+  const controls = (
+    <Group gap="sm" align="flex-end" mb="sm">
+      <NumberInput
+        size="xs"
+        w={110}
+        label="Recent games"
+        min={10}
+        max={10000}
+        step={100}
+        value={opts.gameCount}
+        onChange={(v) => setOpts({ ...opts, gameCount: Number(v) || 500 })}
+      />
+      <NumberInput
+        size="xs"
+        w={90}
+        label="Up to move"
+        min={1}
+        max={40}
+        value={opts.maxMove}
+        onChange={(v) => setOpts({ ...opts, maxMove: Number(v) || 10 })}
+      />
+      <NumberInput
+        size="xs"
+        w={90}
+        label="Min games"
+        min={1}
+        value={opts.minGames}
+        onChange={(v) => setOpts({ ...opts, minGames: Number(v) || 1 })}
+      />
+      <Tooltip label="Pick repertoire files in Settings to use this" disabled={hasRepertoire}>
         <Checkbox
-          label={`Only replies my repertoire does not cover${hasRepertoire ? ` (${gapCount})` : ""}`}
+          mb={6}
+          label={`Only replies my repertoire does not answer${hasRepertoire ? ` (${gapCount})` : ""}`}
           disabled={!hasRepertoire}
           checked={opts.onlyGaps && hasRepertoire}
           onChange={(e) => setOpts({ ...opts, onlyGaps: e.currentTarget.checked })}
         />
-      </Group>
+      </Tooltip>
+    </Group>
+  );
 
-      {!settings.database || !player ? (
-        <Text c="dimmed">Pick your games database and enter your username.</Text>
-      ) : error ? (
+  if (!settings.database || !player) {
+    return (
+      <EmptyState
+        action={
+          <Button variant="default" onClick={() => openSettings(true)}>
+            Open settings
+          </Button>
+        }
+      >
+        Pick your games database and username in Settings.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <Section
+      title="Opening replies"
+      subtitle={
+        games && games.length > 0
+          ? `Your opponents' moves in ${sideGames} games, most frequent first. Learn the top lines first.`
+          : "Your opponents' moves, most frequent first."
+      }
+    >
+      {controls}
+      {error ? (
         <Text c="red">{String(error)}</Text>
       ) : isLoading || !games ? (
         <Text c="dimmed">Loading games…</Text>
       ) : games.length === 0 ? (
         <Text c="dimmed">No games found for "{player}" in this database.</Text>
       ) : (
-        <Paper withBorder p="md">
-          <Text size="sm" c="dimmed" mb="sm">
-            {sideGames} games, opponent moves up to move {opts.maxMove}. {rows.length} replies
-            shown.
-          </Text>
-          <Table striped highlightOnHover>
+        <>
+          <Table highlightOnHover>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>#</Table.Th>
@@ -284,13 +253,17 @@ export default function OpponentRepliesPanel() {
             </Table.Tbody>
           </Table>
           {rows.length > shown && (
-            <Button variant="subtle" mt="sm" onClick={() => setShown(shown + PAGE)}>
+            <Button
+              variant="subtle"
+              mt="sm"
+              onClick={() => setPaging({ key: pageKey, n: shown + PAGE })}
+            >
               Show {Math.min(PAGE, rows.length - shown)} more
             </Button>
           )}
-        </Paper>
+        </>
       )}
-    </Stack>
+    </Section>
   );
 }
 

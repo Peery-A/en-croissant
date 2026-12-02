@@ -1,22 +1,12 @@
-import {
-  ActionIcon,
-  Badge,
-  Group,
-  Paper,
-  SegmentedControl,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-  Tooltip,
-} from "@mantine/core";
-import { IconExternalLink } from "@tabler/icons-react";
-import { useAtom } from "jotai";
+import { ActionIcon, Badge, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { IconExternalLink, IconRefresh } from "@tabler/icons-react";
+import { useAtomValue, useSetAtom } from "jotai";
 import { useMemo } from "react";
 import type { DeviationResult } from "@/utils/trainer/deviation";
 import { fenKey } from "@/utils/trainer/games";
-import { type TrainerGame, trainerSideAtom } from "@/utils/trainer/store";
+import { type TrainerGame, trainerSettingsAtom, trainerSideAtom } from "@/utils/trainer/store";
 import { useOpenGameTab } from "./trainerTabs";
+import { EmptyState, Section, StatStrip, trainerSettingsOpenAtom } from "./ui";
 import { useTrainerData } from "./useTrainerData";
 
 /** "7. Bc4" or "7... Nf6", using the move number and side to move from the FEN. */
@@ -53,9 +43,31 @@ function groupDeviations(games: TrainerGame[]): Group_[] {
   return Array.from(map.values()).sort((a, b) => b.games.length - a.games.length);
 }
 
-export default function RepertoirePanel() {
+export default function RepertoirePanel({
+  onCheck,
+  checking = false,
+}: {
+  /** Runs the repertoire check over your recent games (no engine). */
+  onCheck?: () => void;
+  checking?: boolean;
+}) {
   const { data } = useTrainerData();
-  const [side, setSide] = useAtom(trainerSideAtom);
+  const side = useAtomValue(trainerSideAtom);
+  const settings = useAtomValue(trainerSettingsAtom);
+  const openSettings = useSetAtom(trainerSettingsOpenAtom);
+  const hasRepertoire = !!(settings.whiteRepertoire || settings.blackRepertoire);
+  const checkButton = onCheck && (
+    <Button
+      size="xs"
+      variant="default"
+      leftSection={<IconRefresh size="0.9rem" />}
+      onClick={hasRepertoire ? onCheck : () => openSettings(true)}
+      loading={checking}
+      disabled={checking}
+    >
+      Check recent games
+    </Button>
+  );
   const openGame = useOpenGameTab();
 
   const games = useMemo(
@@ -71,10 +83,21 @@ export default function RepertoirePanel() {
 
   if (games.length === 0) {
     return (
-      <Text c="dimmed">
-        No games checked against a repertoire yet. Pick your repertoire files on the "Analyze games"
-        tab and run "Repertoire check only" (no engine needed) or "Analyze games".
-      </Text>
+      <EmptyState
+        action={
+          hasRepertoire ? (
+            checkButton
+          ) : (
+            <Button variant="default" onClick={() => openSettings(true)}>
+              Open settings
+            </Button>
+          )
+        }
+      >
+        {hasRepertoire
+          ? "No games checked against your repertoire yet. The check needs no engine."
+          : "Pick your White and Black repertoire files in Settings to see where your games leave your preparation."}
+      </EmptyState>
     );
   }
 
@@ -98,34 +121,27 @@ export default function RepertoirePanel() {
 
   return (
     <Stack>
-      <SegmentedControl
-        w="fit-content"
-        value={side}
-        onChange={(v) => setSide(v as typeof side)}
-        data={[
-          { value: "all", label: "All games" },
-          { value: "white", label: "As White" },
-          { value: "black", label: "As Black" },
+      <StatStrip
+        stats={[
+          { label: "You left the repertoire", value: mine.length, color: "red" },
+          { label: "Opponent left it", value: theirs.length, color: "yellow" },
+          { label: "Prep ran out", value: ended.length, color: "blue" },
+          { label: "Stayed in book", value: inBook.length, color: "green" },
         ]}
       />
-      <SimpleGrid cols={{ base: 2, sm: 4 }}>
-        <Stat label="You left the repertoire" value={mine.length} color="red" />
-        <Stat label="Opponent left it" value={theirs.length} color="yellow" />
-        <Stat label="Prep ran out" value={ended.length} color="blue" />
-        <Stat label="Stayed in book" value={inBook.length} color="green" />
-      </SimpleGrid>
-      <Paper withBorder p="md">
-        <Text>
-          {games.length} games checked. On average the game left your prepared moves around move{" "}
-          {Math.round(avgPrepMoves) + 1}.
+      <Group justify="space-between" wrap="nowrap">
+        <Text size="sm" c="dimmed">
+          {games.length} games checked. Games left your preparation around move{" "}
+          {Math.round(avgPrepMoves) + 1} on average.
           {leftBook.length > 0 &&
-            ` In ${soonAfter} of ${leftBook.length} analyzed games you made a mistake within 5 moves of leaving your repertoire.`}
+            ` In ${soonAfter} of ${leftBook.length} analyzed games you made a mistake within 5 moves of leaving it.`}
         </Text>
-      </Paper>
+        {checkButton}
+      </Group>
 
       <DeviationTable
-        title="Where you played a different move than your repertoire"
-        subtitle="Grouped by position. Repeated entries are the lines to review first."
+        title="Where you left your repertoire"
+        subtitle="Repeated positions are the lines to review first."
         groups={groupDeviations(mine)}
         playedLabel="You played"
         expectedLabel="Your repertoire"
@@ -133,7 +149,7 @@ export default function RepertoirePanel() {
       />
       <DeviationTable
         title="Gaps in your repertoire"
-        subtitle="Opponent moves your repertoire does not cover. Add the frequent ones."
+        subtitle="Opponent moves your repertoire does not answer."
         groups={groupDeviations(theirs)}
         playedLabel="Opponent played"
         expectedLabel="Your repertoire covers"
@@ -159,17 +175,13 @@ function DeviationTable({
   onOpen: (g: TrainerGame) => void;
 }) {
   return (
-    <Paper withBorder p="md">
-      <Text fw={600}>{title}</Text>
-      <Text size="sm" c="dimmed" mb="sm">
-        {subtitle}
-      </Text>
+    <Section title={title} subtitle={subtitle}>
       {groups.length === 0 ? (
         <Text size="sm" c="dimmed">
           None.
         </Text>
       ) : (
-        <Table striped>
+        <Table highlightOnHover>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{playedLabel}</Table.Th>
@@ -219,19 +231,6 @@ function DeviationTable({
           </Table.Tbody>
         </Table>
       )}
-    </Paper>
-  );
-}
-
-function Stat({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <Paper withBorder p="md">
-      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-        {label}
-      </Text>
-      <Text size="xl" fw={700} c={color}>
-        {value}
-      </Text>
-    </Paper>
+    </Section>
   );
 }

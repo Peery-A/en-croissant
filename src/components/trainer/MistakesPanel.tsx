@@ -5,9 +5,7 @@ import {
   Button,
   Group,
   Menu,
-  Paper,
   Progress,
-  SegmentedControl,
   SimpleGrid,
   Stack,
   Table,
@@ -16,7 +14,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { IconCheck, IconExternalLink, IconPencil, IconTarget } from "@tabler/icons-react";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo } from "react";
 import { effectiveCategory, type TrainerBlunder } from "@/utils/trainer/blunders";
 import { BLUNDER_CATEGORIES, type BlunderCategory, CATEGORY_INFO } from "@/utils/trainer/classify";
@@ -24,7 +22,7 @@ import { isLearned } from "@/utils/trainer/srs";
 import { countOutdated, drillCategoryAtom, trainerSideAtom } from "@/utils/trainer/store";
 import { useOpenDrillTab, useOpenGameTab } from "./trainerTabs";
 import { evalForPlayer, formatSeconds } from "./format";
-import PracticePuzzles from "./PracticePuzzles";
+import { EmptyState, Section, StatStrip, trainerSettingsOpenAtom } from "./ui";
 import { useTrainerData } from "./useTrainerData";
 
 const FAST_MOVE_SECONDS = 30;
@@ -35,7 +33,8 @@ function moveNumber(b: TrainerBlunder): number {
 
 export default function MistakesPanel() {
   const { data, update } = useTrainerData();
-  const [side, setSide] = useAtom(trainerSideAtom);
+  const side = useAtomValue(trainerSideAtom);
+  const openSettings = useSetAtom(trainerSettingsOpenAtom);
   const openDrill = useOpenDrillTab();
   const [category, setCategory] = useAtom(drillCategoryAtom);
   const openGame = useOpenGameTab();
@@ -70,7 +69,18 @@ export default function MistakesPanel() {
   }
 
   if (games.length === 0) {
-    return <Text c="dimmed">No analyzed games yet. Run "Analyze games" first.</Text>;
+    return (
+      <EmptyState
+        action={
+          <Button variant="default" onClick={() => openSettings(true)}>
+            Open settings
+          </Button>
+        }
+      >
+        No analyzed games yet. Pick your games database and username in Settings, then press
+        Analyze.
+      </EmptyState>
+    );
   }
 
   const counts = BLUNDER_CATEGORIES.map((c) => ({
@@ -94,73 +104,38 @@ export default function MistakesPanel() {
   const learned = blunders.filter((b) => isLearned(data?.cards[b.id])).length;
   const filtered =
     category === "all" ? blunders : blunders.filter((b) => effectiveCategory(b) === category);
-  const top = counts[0];
+  const label =
+    category === "all"
+      ? "All mistakes"
+      : CATEGORY_INFO[category as keyof typeof CATEGORY_INFO].label;
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <SegmentedControl
-          value={side}
-          onChange={(v) => setSide(v as typeof side)}
-          data={[
-            { value: "all", label: "All games" },
-            { value: "white", label: "As White" },
-            { value: "black", label: "As Black" },
-          ]}
-        />
-        <Button leftSection={<IconTarget size="1rem" />} onClick={() => openDrill(category, side)}>
-          Drill{" "}
-          {category === "all"
-            ? "all mistakes"
-            : CATEGORY_INFO[category as keyof typeof CATEGORY_INFO].label.toLowerCase()}
-        </Button>
-      </Group>
-
-      <SimpleGrid cols={{ base: 2, sm: 4 }}>
-        <Stat label="Games analyzed" value={games.length} />
-        <Stat label="Mistakes" value={total} />
-        <Stat label="Per game" value={(total / games.length).toFixed(1)} />
-        <Stat label="Learned in drills" value={`${learned} / ${total}`} />
-      </SimpleGrid>
-
+      <StatStrip
+        stats={[
+          { label: "Games analyzed", value: games.length },
+          { label: "Mistakes", value: total },
+          { label: "Per game", value: (total / games.length).toFixed(1) },
+          {
+            label: `Played in under ${FAST_MOVE_SECONDS} s`,
+            value: timed.length ? `${Math.round((fast.length / timed.length) * 100)}%` : "–",
+          },
+          { label: "Learned in drills", value: `${learned} / ${total}` },
+        ]}
+      />
       {outdated > 0 && (
         <Alert color="yellow" variant="light">
-          {outdated} mistakes were analyzed before the latest tagging rules. Tick "Re-analyze games"
-          on the Analyze games tab and run it once to re-tag them.
+          {outdated} mistakes were analyzed before the latest tagging rules. In Settings, set "Games
+          to analyze" to "re-analyze all" and run once.
         </Alert>
       )}
 
-      {top && (
-        <Paper withBorder p="md">
-          <Text>
-            Your most common mistake: <b>{CATEGORY_INFO[top.category].label}</b> (
-            {Math.round((top.count / total) * 100)}% of mistakes).{" "}
-            {CATEGORY_INFO[top.category].description}
-          </Text>
-          {timed.length > 0 && (
-            <Text mt="xs">
-              {fast.length} of {timed.length} mistakes (
-              {Math.round((fast.length / timed.length) * 100)}
-              %) were played in under {FAST_MOVE_SECONDS} seconds.
-            </Text>
-          )}
-        </Paper>
-      )}
-
       <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Paper withBorder p="md">
-          <Group justify="space-between" mb="sm">
-            <Text fw={600}>By cause</Text>
-            {category !== "all" && (
-              <Button size="compact-xs" variant="subtle" onClick={() => setCategory("all")}>
-                Show all
-              </Button>
-            )}
-          </Group>
+        <Section title="By cause" subtitle="Click a cause to filter the list below.">
           <Stack gap="xs">
             {counts.map(({ category: c, count }) => (
               <UnstyledButton key={c} onClick={() => setCategory(c === category ? "all" : c)}>
-                <Tooltip label={CATEGORY_INFO[c].description} position="top-start">
+                <Tooltip label={CATEGORY_INFO[c].description} position="top-start" openDelay={400}>
                   <Stack
                     gap={2}
                     style={{ opacity: category === "all" || category === c ? 1 : 0.45 }}
@@ -177,11 +152,8 @@ export default function MistakesPanel() {
               </UnstyledButton>
             ))}
           </Stack>
-        </Paper>
-        <Paper withBorder p="md">
-          <Text fw={600} mb="sm">
-            By game phase
-          </Text>
+        </Section>
+        <Section title="By game phase">
           <Stack gap="xs">
             {phases.map((p) => (
               <Stack gap={2} key={p.label}>
@@ -191,17 +163,33 @@ export default function MistakesPanel() {
                     {p.count} · {total ? Math.round((p.count / total) * 100) : 0}%
                   </Text>
                 </Group>
-                <Progress value={total ? (p.count / total) * 100 : 0} />
+                <Progress value={total ? (p.count / total) * 100 : 0} color="gray" />
               </Stack>
             ))}
           </Stack>
-        </Paper>
+        </Section>
       </SimpleGrid>
 
-      <PracticePuzzles blunders={blunders} />
-
-      <Paper withBorder>
-        <Table striped highlightOnHover>
+      <Section
+        title={`${label} (${filtered.length})`}
+        actions={
+          <>
+            {category !== "all" && (
+              <Button size="xs" variant="subtle" onClick={() => setCategory("all")}>
+                Show all
+              </Button>
+            )}
+            <Button
+              size="xs"
+              leftSection={<IconTarget size="0.9rem" />}
+              onClick={() => openDrill(category, side)}
+            >
+              Drill these
+            </Button>
+          </>
+        }
+      >
+        <Table highlightOnHover>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Game</Table.Th>
@@ -250,21 +238,8 @@ export default function MistakesPanel() {
             })}
           </Table.Tbody>
         </Table>
-      </Paper>
+      </Section>
     </Stack>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <Paper withBorder p="md">
-      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-        {label}
-      </Text>
-      <Text size="xl" fw={700}>
-        {value}
-      </Text>
-    </Paper>
   );
 }
 

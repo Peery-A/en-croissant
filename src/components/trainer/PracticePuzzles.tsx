@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Paper, Select, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Button, Group, Select, Table, Text } from "@mantine/core";
 import { IconPuzzle } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useSetAtom } from "jotai";
@@ -18,6 +18,7 @@ import { createTab } from "@/utils/tabs";
 import { effectiveCategory, effectiveTheme, type TrainerBlunder } from "@/utils/trainer/blunders";
 import { CATEGORY_INFO } from "@/utils/trainer/classify";
 import { recommendThemes, THEME_DESCRIPTIONS } from "@/utils/trainer/themes";
+import { Section } from "./ui";
 
 const RATING_PRESETS: { value: string; label: string; range: [number, number] }[] = [
   { value: "600", label: "600–1100", range: [600, 1100] },
@@ -66,18 +67,14 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
   }
 
   return (
-    <Paper withBorder p="md">
-      <Group justify="space-between" mb="xs">
-        <Stack gap={0}>
-          <Text fw={600}>Practice similar puzzles</Text>
-          <Text size="sm" c="dimmed">
-            Lichess puzzle themes that match your mistakes, most frequent first.
-          </Text>
-        </Stack>
+    <Section
+      title="Practice similar puzzles"
+      subtitle="Lichess puzzle themes that match your mistakes, most frequent first."
+      actions={
         <Select
-          label="Puzzle rating"
           size="xs"
-          w={130}
+          w={120}
+          aria-label="Puzzle rating"
           data={RATING_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
           value={preset?.value ?? null}
           placeholder={`${ratingRange[0]}–${ratingRange[1]}`}
@@ -86,8 +83,8 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
             if (p) setRatingRange(p.range);
           }}
         />
-      </Group>
-
+      }
+    >
       {!isLoading && (dbs?.length ?? 0) === 0 ? (
         <Alert color="yellow" variant="light">
           No puzzle database installed. Open a new tab, choose Puzzles, and add the Lichess puzzle
@@ -108,12 +105,9 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
             {recs.map((r) => (
               <Table.Tr key={r.theme}>
                 <Table.Td>
-                  <Text fw={600}>{formatThemeLabel(r.theme)}</Text>
-                  {THEME_DESCRIPTIONS[r.theme] && (
-                    <Text size="xs" c="dimmed">
-                      {THEME_DESCRIPTIONS[r.theme]}
-                    </Text>
-                  )}
+                  <Text size="sm" fw={600} title={THEME_DESCRIPTIONS[r.theme]}>
+                    {formatThemeLabel(r.theme)}
+                  </Text>
                 </Table.Td>
                 <Table.Td>
                   <Group gap={4}>
@@ -132,6 +126,7 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
                 <Table.Td>
                   <Button
                     size="xs"
+                    variant="light"
                     leftSection={<IconPuzzle size="0.9rem" />}
                     onClick={() => practice(r.theme)}
                     disabled={!db}
@@ -144,6 +139,6 @@ export default function PracticePuzzles({ blunders }: { blunders: TrainerBlunder
           </Table.Tbody>
         </Table>
       )}
-    </Paper>
+    </Section>
   );
 }
