@@ -7,6 +7,7 @@ import {
   NumberInput,
   Paper,
   Progress,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -27,6 +28,7 @@ import type { DeviationResult } from "@/utils/trainer/deviation";
 import {
   analyzeForBlunders,
   checkDeviation,
+  fetchNewGames,
   fetchRecentGames,
   type LoadedRepertoire,
   listRepertoireFiles,
@@ -34,6 +36,7 @@ import {
   userColorIn,
 } from "@/utils/trainer/runner";
 import { gameKey, trainerSettingsAtom } from "@/utils/trainer/store";
+import { accountForDatabase, syncAccountDatabase } from "@/utils/trainer/sync";
 import { useTrainerData } from "./useTrainerData";
 
 function sessionNames(sessions: Session[]): string[] {
@@ -74,6 +77,10 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
     localEngines.find((e) => e.id === settings.engine)?.id ?? localEngines[0]?.id ?? null;
 
   const analyzedCount = data ? Object.values(data.games).filter((g) => g.analyzedAt).length : 0;
+  const scope = settings.scope ?? "new";
+  const syncFirst = settings.syncFirst ?? true;
+  const account = settings.database ? accountForDatabase(settings.database, sessions) : null;
+  const accountLabel = account?.type === "lichess" ? "Lichess" : "Chess.com";
 
   async function run(mode: "full" | "repertoire") {
     const db = settings.database;
@@ -94,13 +101,48 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
 
     cancelled.current = false;
     setRunning(mode);
+    setProgress({ done: 0, total: 0, label: "" });
     let blunderTotal = 0;
+    let analyzedNow = 0;
+    let downloaded: number | null = null;
     try {
-      const games = await fetchRecentGames(db, player, settings.gameCount);
+      if (syncFirst && account) {
+        setProgress({ done: 0, total: 0, label: `Downloading new games from ${accountLabel}` });
+        try {
+          downloaded = await syncAccountDatabase(db, account);
+        } catch (e) {
+          notifications.show({
+            color: "yellow",
+            title: `Could not download from ${accountLabel}`,
+            message: `${String(e)}. Analyzing the games already in the database.`,
+          });
+        }
+      }
+      if (cancelled.current) return;
+
+      const analyzedInDb = Object.values(data?.games ?? {}).some(
+        (g) => g.db === db && g.analyzedAt,
+      );
+      const newOnly = mode === "full" && scope === "new";
+      const games = newOnly
+        ? await fetchNewGames(
+            db,
+            player,
+            (g) => !!data?.games[gameKey(db, g.id)]?.analyzedAt,
+            analyzedInDb ? 500 : settings.gameCount,
+          )
+        : await fetchRecentGames(db, player, settings.gameCount);
+      const synced =
+        downloaded === null ? "" : `Downloaded ${downloaded} new games from ${accountLabel}. `;
       if (games.length === 0) {
         notifications.show({
           color: "yellow",
-          message: `No games found for "${player}" in this database. Check the exact username.`,
+          title: newOnly ? "No new games" : undefined,
+          message: newOnly
+            ? `${synced}Every game of "${player}" in this database is already analyzed.${
+                account?.type === "lichess" ? " Lichess downloads include rated games only." : ""
+              }`
+            : `No games found for "${player}" in this database. Check the exact username.`,
         });
         return;
       }
@@ -124,7 +166,7 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
 
         let blunders: TrainerBlunder[] | null = existing?.blunders ?? null;
         let analyzedAt = existing?.analyzedAt ?? null;
-        if (mode === "full" && engine && (!analyzedAt || reanalyze)) {
+        if (mode === "full" && engine && (!analyzedAt || (reanalyze && scope === "recent"))) {
           const id = `trainer_${game.id}_${Date.now()}`;
           currentAnalysis.current = id;
           try {
@@ -137,6 +179,7 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
               analysisId: id,
             });
             analyzedAt = Date.now();
+            analyzedNow++;
           } catch (e) {
             if (cancelled.current) break;
             notifications.show({
@@ -174,10 +217,10 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
           title: "Done",
           message:
             mode === "full"
-              ? `Checked ${games.length} games. ${blunderTotal} mistakes in the analyzed games.`
-              : `Checked ${games.length} games against your repertoire.`,
+              ? `${synced}Analyzed ${analyzedNow} of ${games.length} games. ${blunderTotal} mistakes in these games.`
+              : `${synced}Checked ${games.length} games against your repertoire.`,
         });
-        if (mode === "full") onDone();
+        if (mode === "full" && analyzedNow > 0) onDone();
       }
     } catch (e) {
       notifications.show({ color: "red", title: "Error", message: String(e) });
@@ -198,7 +241,8 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
       <Alert icon={<IconInfoCircle />} variant="light">
         Import your games first under User (chess.com or Lichess). Then pick that database here.
         Stockfish analyzes each of your recent games, finds the moves where you lost the most, and
-        tags each one by cause. Analyzed games are saved, so later runs only analyze new games.
+        tags each one by cause. Analyzed games are saved. With "New games since last run", the
+        button downloads your latest games and analyzes every game you played since the last run.
       </Alert>
 
       <Paper withBorder p="md">
@@ -221,13 +265,32 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
               onChange={(v) => setSettings({ ...settings, player: v })}
             />
             <NumberInput
-              label="Recent games"
+              label={scope === "new" ? "Games on the first run" : "Recent games"}
+              description={
+                scope === "new" ? "Later runs analyze every game since the last run" : undefined
+              }
               min={1}
               max={500}
               value={settings.gameCount}
               onChange={(v) => setSettings({ ...settings, gameCount: Number(v) || 20 })}
             />
           </SimpleGrid>
+          <SegmentedControl
+            w="fit-content"
+            value={scope}
+            onChange={(v) => setSettings({ ...settings, scope: v as "new" | "recent" })}
+            data={[
+              { value: "new", label: "New games since last run" },
+              { value: "recent", label: "Most recent games" },
+            ]}
+          />
+          {account && (
+            <Checkbox
+              label={`Download new games from ${accountLabel} first`}
+              checked={syncFirst}
+              onChange={(e) => setSettings({ ...settings, syncFirst: e.currentTarget.checked })}
+            />
+          )}
 
           <Text fw={600} mt="sm">
             Engine
@@ -286,11 +349,13 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
             </Text>
           )}
 
-          <Checkbox
-            label="Re-analyze games that were already analyzed"
-            checked={reanalyze}
-            onChange={(e) => setReanalyze(e.currentTarget.checked)}
-          />
+          {scope === "recent" && (
+            <Checkbox
+              label="Re-analyze games that were already analyzed"
+              checked={reanalyze}
+              onChange={(e) => setReanalyze(e.currentTarget.checked)}
+            />
+          )}
 
           <Group>
             <Button
@@ -321,6 +386,11 @@ export default function AnalyzePanel({ onDone }: { onDone: () => void }) {
             )}
           </Group>
 
+          {running && progress.total === 0 && progress.label && (
+            <Text size="sm" c="dimmed">
+              {progress.label}…
+            </Text>
+          )}
           {running && progress.total > 0 && (
             <Stack gap={4}>
               <Progress value={(progress.done / progress.total) * 100} animated />

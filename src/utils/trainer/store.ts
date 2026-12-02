@@ -34,6 +34,10 @@ export const trainerDataAtom = atom<TrainerData | null>(null);
 export interface TrainerSettings {
     database: string | null;
     player: string;
+    /** "new": games since the last analyzed one; "recent": the `gameCount` most recent. */
+    scope?: "new" | "recent";
+    /** Download new games from the linked Lichess/Chess.com account before analyzing. */
+    syncFirst?: boolean;
     gameCount: number;
     engine: string;
     goMode: Exclude<GoMode, { t: "Infinite" } | { t: "PlayersTime" }>;
@@ -45,6 +49,8 @@ export interface TrainerSettings {
 export const trainerSettingsAtom = atomWithStorage<TrainerSettings>("trainer-settings", {
     database: null,
     player: "",
+    scope: "new",
+    syncFirst: true,
     gameCount: 20,
     engine: "",
     goMode: { t: "Time", c: 300 },

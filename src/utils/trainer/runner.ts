@@ -40,6 +40,32 @@ export async function fetchRecentGames(
     return res.data;
 }
 
+/**
+ * The player's games newer than the newest one already analyzed, newest first:
+ * scans by date and stops at the first analyzed game, or after `limit` games.
+ */
+export async function fetchNewGames(
+    db: string,
+    player: string,
+    isAnalyzed: (game: NormalizedGame) => boolean,
+    limit: number,
+    pageSize = 50,
+): Promise<NormalizedGame[]> {
+    const out: NormalizedGame[] = [];
+    for (let page = 1; ; page++) {
+        const res = await query_games(db, {
+            player1: player,
+            sides: "Any",
+            options: { skipCount: true, page, pageSize, sort: "date", direction: "desc" },
+        });
+        for (const g of res.data) {
+            if (isAnalyzed(g) || out.length >= limit) return out;
+            out.push(g);
+        }
+        if (res.data.length < pageSize) return out;
+    }
+}
+
 export function userColorIn(game: NormalizedGame, player: string): Color | null {
     const p = player.trim().toLowerCase();
     if (game.white.toLowerCase() === p) return "white";
