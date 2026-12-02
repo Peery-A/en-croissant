@@ -1,10 +1,17 @@
 import { Center, Loader, ScrollArea, Stack, Tabs, Text, Title } from "@mantine/core";
-import { IconBook2, IconChartBar, IconPlayerPlay, IconTarget } from "@tabler/icons-react";
+import {
+  IconArrowsSplit,
+  IconBook2,
+  IconChartBar,
+  IconPlayerPlay,
+  IconTarget,
+} from "@tabler/icons-react";
 import { useAtom } from "jotai";
 import { trainerViewAtom } from "@/utils/trainer/store";
 import AnalyzePanel from "./AnalyzePanel";
 import DrillLauncher from "./DrillLauncher";
 import MistakesPanel from "./MistakesPanel";
+import OpponentRepliesPanel from "./OpponentRepliesPanel";
 import RepertoirePanel from "./RepertoirePanel";
 import { useTrainerData } from "./useTrainerData";
 
@@ -17,7 +24,8 @@ export default function TrainerPage() {
       <Stack gap={0} py="sm" px="lg">
         <Title>Trainer</Title>
         <Text c="dimmed" size="sm">
-          Find the mistakes you repeat, drill them, and check your games against your repertoire.
+          Find the mistakes you repeat, drill them, check your games against your repertoire, and
+          see which opening replies to learn first.
         </Text>
       </Stack>
       {data === null ? (
@@ -46,6 +54,9 @@ export default function TrainerPage() {
             <Tabs.Tab value="repertoire" leftSection={<IconBook2 size="1rem" />}>
               Repertoire check
             </Tabs.Tab>
+            <Tabs.Tab value="replies" leftSection={<IconArrowsSplit size="1rem" />}>
+              Opponent replies
+            </Tabs.Tab>
           </Tabs.List>
           <ScrollArea flex={1} pt="md">
             <Tabs.Panel value="analyze">
@@ -59,6 +70,9 @@ export default function TrainerPage() {
             </Tabs.Panel>
             <Tabs.Panel value="repertoire">
               <RepertoirePanel />
+            </Tabs.Panel>
+            <Tabs.Panel value="replies">
+              <OpponentRepliesPanel />
             </Tabs.Panel>
           </ScrollArea>
         </Tabs>
