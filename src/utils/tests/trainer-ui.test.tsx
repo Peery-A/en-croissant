@@ -230,7 +230,7 @@ test("practice panel recommends matching puzzle themes", async () => {
   expect(el.textContent).toContain("Practice");
 });
 
-test("trainer page shows the header actions and four tabs", async () => {
+test("trainer page shows the header actions and three tabs", async () => {
   const { default: TrainerPage } = await import("@/components/trainer/TrainerPage");
   const store = createStore();
   store.set(trainerSettingsAtom, (s) => ({ ...s, database: "/db/me.duckdb", player: "Peery" }));
@@ -239,17 +239,10 @@ test("trainer page shows the header actions and four tabs", async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
   const text = el.textContent ?? "";
-  for (const s of [
-    "Analyze new games",
-    "Settings",
-    "Mistakes",
-    "Practice",
-    "Repertoire",
-    "Opening replies",
-  ]) {
+  for (const s of ["Analyze new games", "Settings", "Mistakes", "Practice", "Repertoire"]) {
     expect(text).toContain(s);
   }
   expect(text).toContain("Peery");
   expect(text).toContain("1 games analyzed");
-  expect(text).not.toContain("Repertoire check only");
+  expect(text).not.toContain("Opening replies");
 });

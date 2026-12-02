@@ -17,7 +17,6 @@ import useSWR from "swr";
 import { getDatabases } from "@/utils/db";
 import { trainerSettingsAtom, trainerSideAtom, trainerViewAtom } from "@/utils/trainer/store";
 import MistakesPanel from "./MistakesPanel";
-import OpponentRepliesPanel from "./OpponentRepliesPanel";
 import PracticePanel from "./PracticePanel";
 import RepertoirePanel from "./RepertoirePanel";
 import TrainerSettingsDrawer from "./TrainerSettingsDrawer";
@@ -25,7 +24,7 @@ import { trainerSettingsOpenAtom } from "./ui";
 import { useAnalyzeRun } from "./useAnalyzeRun";
 import { useTrainerData } from "./useTrainerData";
 
-const VIEWS = ["mistakes", "practice", "repertoire", "replies"];
+const VIEWS = ["mistakes", "practice", "repertoire"];
 
 export default function TrainerPage() {
   const { data } = useTrainerData();
@@ -134,7 +133,6 @@ export default function TrainerPage() {
             <Tabs.Tab value="mistakes">Mistakes</Tabs.Tab>
             <Tabs.Tab value="practice">Practice</Tabs.Tab>
             <Tabs.Tab value="repertoire">Repertoire</Tabs.Tab>
-            <Tabs.Tab value="replies">Opening replies</Tabs.Tab>
           </Tabs.List>
           <ScrollArea flex={1} pt="md">
             <Stack maw={1100}>
@@ -149,9 +147,6 @@ export default function TrainerPage() {
                   onCheck={() => runner.run("repertoire")}
                   checking={runner.running !== null}
                 />
-              </Tabs.Panel>
-              <Tabs.Panel value="replies">
-                <OpponentRepliesPanel />
               </Tabs.Panel>
             </Stack>
           </ScrollArea>
